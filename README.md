@@ -157,6 +157,12 @@ http://127.0.0.1:8000/docs
 - For an applicant-facing notice, start with language such as “We use AI-assisted screening to compare your résumé with this role’s requirements. Our hiring team reviews the results.” Add your actual recipients, retention period, and privacy contact before publishing it.
 - API clients uploading résumés must obtain the uploader’s confirmation and submit `X-Resume-Upload-Authorized: true` with the file request. RecruitAI records that confirmation in the upload audit event.
 
+## Personal AI provider keys
+
+Use **AI settings** in the signed-in header to choose Groq, OpenAI, Google Gemini, Anthropic Claude, xAI Grok, Mistral, or OpenRouter for preferred-qualification suggestions. The form preselects the deployment’s provider and model until you save your own settings. Enter a model ID and an API key that can access it. Claude models must support tool use. The other providers require models that support structured JSON output. Suggestions send the job description to the selected provider, and the provider may charge the key owner for usage.
+
+Set a persistent backend-only `AI_KEY_ENCRYPTION_SECRET` in production or in the ignored `.env.local` file. Generate one with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Keep it separate from database backups. Replacing or losing it makes existing saved keys unreadable. Remove a saved key in AI settings to return to the configured deployment default.
+
 ## Useful commands
 
 ```powershell

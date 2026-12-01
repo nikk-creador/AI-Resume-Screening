@@ -349,8 +349,8 @@ export default function WorkspaceLayout({
         content: (
           <p>
             Confirm that your organization has notified applicants about AI-assisted screening and
-            is authorized to submit these files. Résumé and job text may be processed by your
-            deployment’s AI provider.{' '}
+            is authorized to submit these files. RecruitAI processes résumés in your workspace to
+            generate match scores and evidence summaries.{' '}
             <Link to={routes.privacy} target="_blank" rel="noopener noreferrer">
               Privacy notice
             </Link>

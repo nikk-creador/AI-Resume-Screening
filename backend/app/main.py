@@ -26,9 +26,11 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, ValidationError
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import case, delete, func, select, text, update
 from sqlalchemy.orm import Session, selectinload
 
+from .ai_settings import load_model_connection, router as ai_settings_router
 from .auth import (
     APP_ENV,
     SESSION_COOKIE,
@@ -209,6 +211,8 @@ app = FastAPI(
     description="API for storing resume screening sessions and uploaded documents.",
     lifespan=lifespan,
 )
+
+app.include_router(ai_settings_router)
 
 app.add_middleware(
     CORSMiddleware,
@@ -1431,6 +1435,7 @@ async def suggest_screening_criteria(
     job_description_text: str = Form(default=""),
     job_description_file: UploadFile | None = File(default=None),
     user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     if len(job_description_text) > MAX_JOB_DESCRIPTION_CHARS:
         raise HTTPException(
@@ -1454,7 +1459,7 @@ async def suggest_screening_criteria(
             detail=f"Job description must contain at least {MIN_JOB_DESCRIPTION_WORDS} words.",
         )
     try:
-        return {"criteria": suggest_criteria(clean_job_text)}
+        return {"criteria": await run_in_threadpool(suggest_criteria, clean_job_text, load_model_connection(db, user.id))}
     except RuntimeError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
 

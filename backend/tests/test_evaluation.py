@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine, inspect
 
 import backend.app.models as models
+from backend.app.ai_providers import ModelConnection, PROVIDERS, Provider
 from backend.app.database import Base, migrate_screening_schema
 from backend.app.evaluation import (
     CriteriaSuggestions,
@@ -20,29 +21,67 @@ from backend.app.evaluation import (
     extract_job_requirements,
     extract_resume_profile,
     extract_resume_text,
+    suggest_criteria,
 )
 
 
 class EvaluationTests(unittest.TestCase):
-    def test_suggestion_model_defaults_to_hugging_face_qwen3_via_ollama(self):
-        response = MagicMock()
-        response.__enter__.return_value = response
-        response.read.return_value = (
-            b'{"message":{"content":"{\\"criteria\\":[{\\"name\\":\\"React\\",'
-            b'\\"required\\":false,\\"weight\\":3}]}"}}'
-        )
+    def test_personal_provider_suggestions_use_the_provider_protocol(self):
+        suggestions = {"criteria": [{"name": "Python experience", "weight": 3}]}
+        content = json.dumps(suggestions)
+        cases = [
+            (
+                Provider.GEMINI, "models/gemini-model", "/models/gemini-model:generateContent",
+                "X-goog-api-key", "test-key",
+                {"candidates": [{"content": {"parts": [{"thought": True, "text": "ignore"}, {"text": content}]}}]},
+            ),
+            (
+                Provider.ANTHROPIC, "claude-model", "/messages", "X-api-key", "test-key",
+                {"content": [{"type": "tool_use", "name": "submit_criteria", "input": suggestions}]},
+            ),
+            (
+                Provider.XAI, "grok-model", "/responses", "Authorization", "Bearer test-key",
+                {"output": [{"type": "message", "content": [{"type": "output_text", "text": content}]}]},
+            ),
+            (
+                Provider.MISTRAL, "mistral-model", "/chat/completions", "Authorization", "Bearer test-key",
+                {"choices": [{"message": {"content": [{"type": "text", "text": content}]}}]},
+            ),
+        ]
+        for provider, model, path, header, key, body in cases:
+            with self.subTest(provider=provider), patch("backend.app.evaluation.build_opener") as opener:
+                base_url = PROVIDERS[provider].base_url
+                connection = ModelConnection(base_url, model, "test-key", provider)
+                opener.return_value.open.return_value.__enter__.return_value.read.return_value = json.dumps(body).encode()
+                result = suggest_criteria("Python experience is preferred.", connection)
+                request = opener.return_value.open.call_args.args[0]
+                payload = json.loads(request.data)
 
-        with patch.dict(os.environ, {"AI_PROVIDER": "ollama"}, clear=True), patch(
-            "backend.app.evaluation.urlopen", return_value=response
+                self.assertEqual(request.full_url, base_url + path)
+                self.assertEqual(request.get_header(header), key)
+                self.assertNotIn("test-key", request.data.decode())
+                self.assertIn("Python experience is preferred.", request.data.decode())
+                if provider == Provider.GEMINI:
+                    schema = payload["generationConfig"]["responseJsonSchema"]
+                elif provider == Provider.ANTHROPIC:
+                    self.assertEqual(payload["tool_choice"]["name"], "submit_criteria")
+                    schema = payload["tools"][0]["input_schema"]
+                elif provider == Provider.XAI:
+                    self.assertFalse(payload["store"])
+                    schema = payload["text"]["format"]["schema"]
+                else:
+                    schema = payload["response_format"]["json_schema"]["schema"]
+                self.assertIn("criteria", schema["properties"])
+                self.assertEqual(result[0]["name"], "Python experience")
+                self.assertFalse(result[0]["required"])
+
+    def test_unsupported_provider_does_not_make_a_hosted_request(self):
+        with patch.dict(os.environ, {"AI_PROVIDER": "unsupported", "AI_API_KEY": "test-key"}, clear=True), patch(
+            "backend.app.evaluation.urlopen"
         ) as open_url:
-            _request_model(
-                "Suggest preferred qualifications",
-                CriteriaSuggestions,
-                "Return preferred qualifications as JSON.",
-            )
-
-        request_payload = json.loads(open_url.call_args.args[0].data)
-        self.assertEqual(request_payload["model"], "hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M")
+            with self.assertRaisesRegex(RuntimeError, "openai_compatible"):
+                _request_model("Suggest criteria", CriteriaSuggestions, "Return JSON.")
+            open_url.assert_not_called()
 
     def test_groq_api_key_alias_is_used_for_optional_generation(self):
         response = MagicMock()
@@ -71,7 +110,6 @@ class EvaluationTests(unittest.TestCase):
             os.environ,
             {
                 "AI_PROVIDER": "openai_compatible",
-                "AI_MODEL": "test-model",
                 "AI_API_KEY": "stale-test-key",
                 "RM_AI_KEY": "test-key",
             },
@@ -85,6 +123,8 @@ class EvaluationTests(unittest.TestCase):
 
         request = open_url.call_args.args[0]
         self.assertEqual(request.get_header("Authorization"), "Bearer test-key")
+        self.assertEqual(request.full_url, "https://api.groq.com/openai/v1/chat/completions")
+        self.assertEqual(json.loads(request.data)["model"], "openai/gpt-oss-20b")
         self.assertEqual(result.role, "Backend engineer")
 
     def test_local_extraction_does_not_require_an_ai_provider(self):

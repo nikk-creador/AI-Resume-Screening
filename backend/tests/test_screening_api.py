@@ -293,17 +293,20 @@ class ScreeningApiTests(unittest.TestCase):
             "backend applications with Python APIs and database systems across cloud infrastructure "
             "and collaborative product teams."
         )
-        with patch("backend.app.main.suggest_criteria", return_value=criteria) as suggest:
+        with Session(self.engine) as session, patch(
+            "backend.app.main.suggest_criteria", return_value=criteria
+        ) as suggest:
             result = asyncio.run(
                 suggest_screening_criteria(
                     job_description_text=job_description,
                     job_description_file=None,
                     user=self.user,
+                    db=session,
                 )
             )
 
         self.assertEqual(result, {"criteria": criteria})
-        suggest.assert_called_once_with(job_description)
+        suggest.assert_called_once_with(job_description, None)
 
     def test_list_screenings_searches_and_aggregates_only_current_users(self):
         with Session(self.engine) as session:

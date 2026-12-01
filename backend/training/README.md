@@ -1,6 +1,6 @@
 # Local Model Fine-Tuning
 
-Core resume extraction and matching run locally with deterministic evidence rules and the configured FastEmbed embedding model; neither needs an LLM or an API key. Ollama is optional and used only for generation features such as the service probe and preferred-criteria suggestions. The QLoRA workflow below tunes structured extraction. A separate encoder workflow uses the checked-in JD/resume pairs and triplets to improve semantic ranking; neither workflow predicts hiring outcomes. Training artifacts are local and ignored by Git.
+Core resume extraction and matching run locally with deterministic evidence rules and the configured FastEmbed embedding model; neither needs an LLM or an API key. Preferred-criteria suggestions use the configured OpenAI-compatible provider. The QLoRA workflow below tunes structured extraction. A separate encoder workflow uses the checked-in JD/resume pairs and triplets to improve semantic ranking; neither workflow predicts hiring outcomes. Training artifacts are local and ignored by Git.
 
 ## Ranking encoder fine-tuning
 
@@ -68,11 +68,4 @@ When separate split files are supplied, the trainer preserves them and reports h
 
 Training requires a CUDA GPU, uses 4-bit LoRA adapters, and refuses examples over 2,048 tokens rather than silently truncating evidence. LoRA rank defaults to 16; pass `--lora-rank 8` to reduce adapter size and optimizer memory, at some cost to adapter capacity. This may not prevent out-of-memory errors if model activations exceed available GPU memory. Review representative extraction quality before using an adapter. Lower the context setting only after filtering examples that exceed it. This synthetic starter has English prose, so it does not measure multilingual extraction quality.
 
-The run writes a PEFT adapter and an Ollama `Modelfile` under `backend/training/output/recruitai-screening`. Pull the matching base tag once, then from that directory create and smoke-test the local model:
-
-```bash
-ollama pull qwen2.5:1.5b
-ollama create recruitai-screening -f Modelfile
-```
-
-After validating it, set `OLLAMA_MODEL=recruitai-screening` in the root `.env`, then restart the API. The API starts the evaluation worker automatically by default. It keeps the model loaded (`OLLAMA_KEEP_ALIVE=-1`) so Ollama does not repeatedly load weights between candidates. This uses model memory while the worker is running; set a duration such as `10m` if you prefer Ollama to unload it when idle. Keep adapter weights and the reviewed dataset out of Git.
+The run writes a PEFT adapter under `backend/training/output/recruitai-screening/adapter`. Use it for offline research and evaluate extraction quality before deploying an adapted model.

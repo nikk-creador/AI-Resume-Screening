@@ -8,14 +8,15 @@ from pathlib import Path
 import re
 from typing import Literal, TypeVar
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, build_opener, urlopen
 from uuid import uuid4
 
 from docx import Document
 from langdetect import DetectorFactory, LangDetectException, detect_langs
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic.json_schema import SkipJsonSchema
 
+from .ai_providers import ModelConnection, default_model_connection
 from .matching import (
     JobDescriptionProfile,
     JobRequirement,
@@ -35,8 +36,6 @@ MAX_RESUME_IMAGE_TOTAL_PIXELS = 40_000_000
 MAX_RESUME_IMAGE_PAGES = 20
 logger = logging.getLogger(__name__)
 LANGUAGE_DETECTION_CONFIDENCE = 0.7
-DEFAULT_MODEL = "hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M"
-DEFAULT_HOSTED_MODEL = "openai/gpt-oss-20b"
 LOCAL_SKILL_TERMS = (
     "artificial intelligence", "ai", "machine learning", "ml", "machine-learning",
     "deep learning", "natural language processing", "nlp", "natural-language processing",
@@ -156,7 +155,7 @@ class SuggestedCriterion(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=2, max_length=200)
-    required: bool = False
+    required: SkipJsonSchema[bool] = False
     weight: int = Field(ge=1, le=5)
 
     @field_validator("name")
@@ -357,14 +356,6 @@ def detect_resume_language(resume_text: str) -> str:
     return predictions[0].lang
 
 
-def _local_model_url() -> str:
-    base_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
-    parsed = urlparse(base_url)
-    if parsed.scheme != "http" or parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
-        raise RuntimeError("The model endpoint must be a local Ollama URL.")
-    return f"{base_url}/api/chat"
-
-
 def _clean_json_response(content: str) -> str:
     """Remove markdown code blocks and leading/trailing whitespace from AI JSON responses."""
     content = content.strip()
@@ -374,115 +365,51 @@ def _clean_json_response(content: str) -> str:
     return content.strip()
 
 
+class _NoRedirects(HTTPRedirectHandler):
+    def redirect_request(self, request, fp, code, msg, headers, newurl):
+        return None
+
+
 def _request_model(
     prompt: str,
     response_model: type[ModelT],
     system_prompt: str,
+    connection: ModelConnection | None = None,
 ) -> ModelT:
+    custom_connection = connection is not None
+    if connection is None:
+        provider = os.getenv("AI_PROVIDER", "openai_compatible").strip().casefold()
+        if provider != "openai_compatible":
+            raise RuntimeError("AI_PROVIDER must be 'openai_compatible' for criteria suggestions.")
+        connection = default_model_connection()
+        if not connection.api_key:
+            raise RuntimeError("Configure an API key in AI settings to enable criteria suggestions.")
 
-    provider = os.getenv("AI_PROVIDER", "openai_compatible").strip().casefold()
-    model_name = os.getenv("AI_MODEL", "").strip()
-    if provider == "openai_compatible":
-        base_url = os.getenv("AI_BASE_URL", "https://api.groq.com/openai/v1").rstrip("/")
-        model_name = model_name or DEFAULT_HOSTED_MODEL
-        api_key = os.getenv("RM_AI_KEY", "").strip() or os.getenv("AI_API_KEY", "").strip()
-        if not api_key:
-            raise RuntimeError(
-                "AI_API_KEY or RM_AI_KEY is required when AI_PROVIDER=openai_compatible."
-            )
-        payload = {
-            "model": model_name,
-            "temperature": 0,
-            "max_tokens": int(os.getenv("AI_MAX_TOKENS", "1200")),
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": response_model.__name__,
-                    "strict": True,
-                    "schema": response_model.model_json_schema(),
-                },
-            },
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": prompt},
-            ],
-        }
-
-        endpoint = f"{base_url}/chat/completions"
-        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
-        timeout = float(os.getenv("AI_TIMEOUT_SECONDS", "45"))
-    elif provider == "ollama":
-        keep_alive = os.getenv("OLLAMA_KEEP_ALIVE", "-1").strip()
-        keep_alive_value: str | int = -1 if keep_alive == "-1" else keep_alive
-        model_name = model_name or os.getenv("OLLAMA_MODEL", DEFAULT_MODEL)
-        payload = {
-            "model": model_name,
-            "stream": False,
-            "keep_alive": keep_alive_value,
-            "options": {
-                "temperature": 0,
-                "top_p": 0.2,
-                "num_predict": int(os.getenv("OLLAMA_NUM_PREDICT", "512")),
-            },
-            "format": response_model.model_json_schema(),
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": prompt},
-            ],
-        }
-        endpoint = _local_model_url()
-        headers = {"Content-Type": "application/json"}
-        timeout = float(os.getenv("OLLAMA_TIMEOUT_SECONDS", "120"))
-    else:
-        raise RuntimeError("AI_PROVIDER must be 'ollama' or 'openai_compatible'.")
-    request = Request(
-        endpoint,
-        data=json.dumps(payload).encode("utf-8"),
-        headers=headers,
-        method="POST",
-    )
-    content = None
+    timeout = float(os.getenv("AI_TIMEOUT_SECONDS", "45"))
+    request = connection.request(prompt, system_prompt, response_model.__name__, response_model.model_json_schema())
     try:
-        with urlopen(request, timeout=timeout) as response:
+        open_request = build_opener(_NoRedirects()).open if custom_connection else urlopen
+        with open_request(request, timeout=timeout) as response:
             body = json.loads(response.read())
-        if provider == "openai_compatible":
-            content = body["choices"][0]["message"]["content"]
-        else:
-            content = body["message"]["content"]
+        content = connection.response_text(body)
         if not isinstance(content, str) or not content:
             raise ValueError("The AI model returned an empty response.")
         cleaned_content = _clean_json_response(content)
         return response_model.model_validate_json(cleaned_content)
     except HTTPError as error:
-        response_detail = error.read().decode("utf-8", errors="replace").strip()
-        if len(response_detail) > 400:
-            response_detail = response_detail[:400] + "…"
-        message = f"AI provider returned HTTP {error.code} for model '{model_name}'."
-        if response_detail:
-            message = f"{message} {response_detail}"
-        raise RuntimeError(message) from error
+        if error.code in {401, 403}:
+            raise RuntimeError("The AI provider rejected the API key or model access.") from error
+        if error.code == 429:
+            raise RuntimeError("The AI provider reached its rate or usage limit.") from error
+        raise RuntimeError(f"The AI provider returned HTTP {error.code}. Check the model and try again.") from error
     except (URLError, TimeoutError, OSError) as error:
         raise RuntimeError("The configured AI provider is unavailable or timed out.") from error
-    except (KeyError, TypeError, ValueError) as error:
-        logger.error("AI response validation failed. Content: %s", content)
+    except (IndexError, KeyError, TypeError, ValueError) as error:
+        logger.warning("Criteria suggestion response failed validation.")
         raise RuntimeError("The AI model returned an invalid evaluation.") from error
 
 
 def extract_job_requirements(job_description: str) -> JobDescriptionProfile:
-    if os.getenv("AI_EXTRACTION_ENABLED", "false").casefold() == "true":
-        if os.getenv("AI_PROVIDER", "ollama").strip().casefold() == "ollama":
-            try:
-                result = _request_model(
-                    json.dumps({"job_description": job_description[:MAX_RESUME_TEXT_CHARS]}, ensure_ascii=False),
-                    JobDescriptionProfile,
-                    JOB_REQUIREMENTS_SYSTEM_PROMPT,
-                )
-                if result.requirements:
-                    return result
-            except (RuntimeError, ValueError):
-                logger.exception("Local model JD extraction failed; using deterministic rules.")
-        else:
-            logger.warning("AI_EXTRACTION_ENABLED requires local Ollama; using deterministic rules.")
     requirements: dict[str, JobRequirement] = {}
     sentences = _REQUIREMENT_SENTENCE_SPLIT.split(job_description[:MAX_RESUME_TEXT_CHARS])
     for sentence_index, sentence in enumerate(sentences):
@@ -612,37 +539,6 @@ def extract_resume_sections(resume_text: str) -> tuple[list[str], list[str]]:
 
 def extract_resume_profile(resume_text: str) -> StructuredResume:
     education, work_experience = extract_resume_sections(resume_text)
-    if os.getenv("AI_EXTRACTION_ENABLED", "false").casefold() == "true":
-        if os.getenv("AI_PROVIDER", "ollama").strip().casefold() == "ollama":
-            try:
-                result = _request_model(
-                    json.dumps({"resume_text": resume_text[:MAX_RESUME_TEXT_CHARS]}, ensure_ascii=False),
-                    StructuredResume,
-                    RESUME_EXTRACTION_SYSTEM_PROMPT,
-                )
-                verified = [
-                    item for item in result.evidence
-                    if item.evidence.casefold() in resume_text.casefold()
-                ]
-                verified_education = [
-                    item for item in result.education
-                    if item.strip() and item.casefold() in resume_text.casefold()
-                ]
-                verified_work_experience = [
-                    item for item in result.work_experience
-                    if item.strip() and item.casefold() in resume_text.casefold()
-                ]
-                return StructuredResume(
-                    evidence=verified,
-                    education=list(dict.fromkeys([*education, *verified_education]))[:50],
-                    work_experience=list(
-                        dict.fromkeys([*work_experience, *verified_work_experience])
-                    )[:50],
-                )
-            except (RuntimeError, ValueError):
-                logger.exception("Local model resume extraction failed; using deterministic rules.")
-        else:
-            logger.warning("AI_EXTRACTION_ENABLED requires local Ollama; using deterministic rules.")
     section = "Unknown"
     source_type: Literal[
         "professional", "internship", "academic_project", "personal_project",
@@ -751,7 +647,7 @@ def evaluate_resume(
     return result
 
 
-def suggest_criteria(job_description: str) -> list[dict]:
+def suggest_criteria(job_description: str, connection: ModelConnection | None = None) -> list[dict]:
     prompt = json.dumps(
         {
             "job_description": job_description,
@@ -762,7 +658,7 @@ def suggest_criteria(job_description: str) -> list[dict]:
         },
         ensure_ascii=False,
     )
-    suggestions = _request_model(prompt, CriteriaSuggestions, CRITERIA_SYSTEM_PROMPT)
+    suggestions = _request_model(prompt, CriteriaSuggestions, CRITERIA_SYSTEM_PROMPT, connection)
     return [
         EvaluationCriterion(
             id=str(uuid4()),

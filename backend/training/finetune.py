@@ -378,12 +378,7 @@ def train(
     adapter_dir.mkdir(parents=True, exist_ok=True)
     model.save_pretrained(adapter_dir)
     tokenizer.save_pretrained(adapter_dir)
-    (output_dir / "Modelfile").write_text(
-        f"FROM {args.ollama_base_tag}\nADAPTER ./adapter\nPARAMETER temperature 0\n",
-        encoding="utf-8",
-    )
     print(f"LoRA adapter saved to {adapter_dir}")
-    print(f"Create the local Ollama model with: ollama create recruitai-screening -f {output_dir / 'Modelfile'}")
 
 
 def parse_args() -> argparse.Namespace:
@@ -398,7 +393,6 @@ def parse_args() -> argparse.Namespace:
         help="Allow unreviewed, explicitly synthetic examples for a controlled pilot.",
     )
     parser.add_argument("--base-model", default="Qwen/Qwen2.5-1.5B-Instruct")
-    parser.add_argument("--ollama-base-tag", default="qwen2.5:1.5b")
     parser.add_argument("--output-dir", type=Path, default=Path("backend/training/output/recruitai-screening"))
     parser.add_argument("--max-length", type=int, default=2048)
     parser.add_argument("--lora-rank", type=int, choices=(4, 8, 16, 32), default=16)

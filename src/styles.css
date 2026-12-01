@@ -2942,3 +2942,15 @@ section.section-card.results-card {
 .public-home main > section[id] {
   scroll-margin-top: 20px;
 }
+
+@media (max-width: 420px) {
+  .ai-settings-button .ai-settings-label {
+    display: none;
+  }
+
+  .ai-settings-button.ant-btn {
+    width: 38px;
+    padding-inline: 0;
+    gap: 0;
+  }
+}

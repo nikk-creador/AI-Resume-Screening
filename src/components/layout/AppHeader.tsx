@@ -3,6 +3,7 @@ import { Button } from 'antd';
 import { LogoutOutlined } from '@ant-design/icons';
 
 import Brand from './Brand';
+import AISettingsButton from '../../features/auth/components/AISettingsButton';
 import { routes } from '../../routes/paths';
 import type { AuthUser } from '../../types/auth';
 
@@ -31,6 +32,7 @@ export default function AppHeader({ user, signingOut, onSignOut }: AppHeaderProp
             </span>
             <span title={user.full_name}>{user.full_name}</span>
           </div>
+          <AISettingsButton userId={user.id} />
           <Button type="text" icon={<LogoutOutlined />} loading={signingOut} onClick={onSignOut}>
             Sign out
           </Button>
