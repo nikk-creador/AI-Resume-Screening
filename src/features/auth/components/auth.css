@@ -170,7 +170,7 @@ main.account-page-register .account-content {
     width: 46px;
     height: 46px;
     place-items: center;
-    border: 1px solid color-mix(in srgb, currentcolor 35%, var(--color-transparent));
+    border: 1px solid color-mix(in srgb, var(--color-auth-panel-text) 35%, var(--color-transparent));
     border-radius: 10px;
     font-size: 21px;
   }
@@ -195,7 +195,8 @@ main.account-page-register .account-content {
     gap: 8px;
     margin-top: 8px;
     padding-top: 14px;
-    border-top: 1px solid color-mix(in srgb, currentcolor 28%, var(--color-transparent));
+    border-top: 1px solid
+      color-mix(in srgb, var(--color-auth-panel-text) 28%, var(--color-transparent));
     font-size: 13px;
   }
 }
