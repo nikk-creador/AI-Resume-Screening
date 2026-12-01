@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
 import { publicPaths, routes } from './paths';
+import PrivacyPage from './PrivacyPage';
 import PublicHomePage from './PublicHomePage';
 import RequireAuth from './RequireAuth';
 import type { AuthMode } from '../features/auth/components/SignIn';
@@ -14,11 +15,15 @@ const WorkspaceLayout = lazy(() => import('./WorkspaceLayout'));
 interface AppRouterProps {
   user: AuthUser | null;
   checkingSession: boolean;
+  sessionError: boolean;
+  retryingSession: boolean;
+  onRetrySession: () => void;
   signingIn: boolean;
   authError: string;
   onClearAuthError: () => void;
   onSignIn: (email: string, password: string) => Promise<void>;
   onGoogleSignIn: (credential: string) => Promise<void>;
+  signingOut: boolean;
   onSignOut: () => void;
   onRegister: (fullName: string, email: string, password: string) => Promise<AuthActionResponse>;
   onVerifyEmail: (token: string) => Promise<AuthActionResponse>;
@@ -26,14 +31,32 @@ interface AppRouterProps {
   onResetPassword: (token: string, password: string) => Promise<AuthActionResponse>;
 }
 
+function RouteLoading({ label }: { label: string }) {
+  return (
+    <main className="auth-loading">
+      <div className="route-loading-status" role="status">
+        <span className="brand-mark" aria-hidden="true">
+          R
+        </span>
+        <span>{label}</span>
+        <span className="route-loading-track" aria-hidden="true" />
+      </div>
+    </main>
+  );
+}
+
 export default function AppRouter({
   user,
   checkingSession,
+  sessionError,
+  retryingSession,
+  onRetrySession,
   signingIn,
   authError,
   onClearAuthError,
   onSignIn,
   onGoogleSignIn,
+  signingOut,
   onSignOut,
   onRegister,
   onVerifyEmail,
@@ -58,12 +81,12 @@ export default function AppRouter({
         }
       : routes.home;
 
-  if (checkingSession) {
-    return (
-      <main className="auth-loading" aria-busy="true" aria-label="Checking sign-in session">
-        <span className="brand-mark">R</span>
-      </main>
-    );
+  if (
+    checkingSession &&
+    location.pathname !== routes.publicHome &&
+    location.pathname !== routes.privacy
+  ) {
+    return <RouteLoading label="Checking your session…" />;
   }
 
   const authPage = (mode: AuthMode) =>
@@ -93,31 +116,33 @@ export default function AppRouter({
       <Route path={routes.resetPassword} element={authPage('reset')} />
       <Route path={routes.acceptInvitation} element={<AcceptInvitationPage user={user} />} />
       <Route path={routes.publicHome} element={<PublicHomePage />} />
-      {!user && <Route path={routes.home} element={<Navigate to={routes.signIn} replace />} />}
-      <Route element={<RequireAuth user={user} />}>
-        {user && (
-          <Route
-            path="*"
-            element={
-              <Suspense
-                fallback={
-                  <main className="auth-loading" aria-busy="true" aria-label="Loading workspace">
-                    <span className="brand-mark">R</span>
-                  </main>
-                }
-              >
-                <WorkspaceLayout key={user.id} user={user} onSignOut={onSignOut} />
-              </Suspense>
-            }
+      <Route path={routes.privacy} element={<PrivacyPage />} />
+      <Route
+        element={
+          <RequireAuth
+            user={user}
+            sessionError={sessionError}
+            retryingSession={retryingSession}
+            onRetrySession={onRetrySession}
           />
-        )}
-      </Route>
-      {!user && (
+        }
+      >
         <Route
           path="*"
-          element={<Navigate to={routes.signIn} replace state={{ from: location }} />}
+          element={
+            user && (
+              <Suspense fallback={<RouteLoading label="Loading your workspace…" />}>
+                <WorkspaceLayout
+                  key={user.id}
+                  user={user}
+                  signingOut={signingOut}
+                  onSignOut={onSignOut}
+                />
+              </Suspense>
+            )
+          }
         />
-      )}
+      </Route>
     </Routes>
   );
 }

@@ -1,8 +1,29 @@
 import { lazy, useEffect, useEffectEvent, useReducer, useRef, useState } from 'react';
-import { Alert, Col, Input, message, Row, Typography, Upload } from 'antd';
+import {
+  Alert,
+  App as AntApp,
+  Button,
+  Col,
+  Input,
+  message,
+  Result,
+  Row,
+  Tabs,
+  Typography,
+  Upload,
+} from 'antd';
 import type { Key } from 'react';
-import { matchPath, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import {
+  Link,
+  matchPath,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from 'react-router-dom';
 
+import { ArrowLeftOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
 
 import NotFoundPage from './NotFoundPage';
@@ -12,6 +33,7 @@ import {
   MAX_FILE_SIZE_BYTES,
   RESUME_UPLOAD_BATCH_SIZE,
   SCREENING_STORAGE_KEY,
+  SCREENING_TAB_LABELS,
 } from '../constants/screening';
 import JobDescriptionInput from '../features/screening/components/JobDescriptionInput';
 import ResumeUploader from '../features/screening/components/ResumeUploader';
@@ -24,15 +46,10 @@ import {
   screeningDraftReducer,
 } from '../features/screening/state/screeningDraft';
 import WorkspaceShell from '../layouts/WorkspaceShell';
-import {
-  getActiveCompanyId,
-  setActiveCompanyId as persistActiveCompanyId,
-} from '../services/api/client';
+import { getActiveCompanyId } from '../services/api/client';
 import { queryKeys } from '../services/api/queryKeys';
-import { listCompanies } from '../services/organizationApi';
 import { ApiError, loadScreening } from '../services/screeningApi';
 import type { AuthUser } from '../types/auth';
-import type { CompanyAccess } from '../types/organization';
 import type { ResumeRow, RetryMode, ScreeningApiRecord, ScreeningState } from '../types/screening';
 import { getErrorMessage } from '../utils/errors';
 import { getExtension, validateJobDescription, validateResume } from '../utils/screeningValidation';
@@ -95,12 +112,14 @@ function normalizeScreening(data: ScreeningApiRecord): ScreeningState {
 
 interface WorkspaceLayoutProps {
   user: AuthUser;
+  signingOut: boolean;
   onSignOut: () => void;
 }
 
 export default function WorkspaceLayout({
   user,
   user: { companies },
+  signingOut,
   onSignOut,
 }: WorkspaceLayoutProps) {
   const [activeCompanyId, setActiveCompanyId] = useState(() => {
@@ -124,6 +143,7 @@ export default function WorkspaceLayout({
     archivedAt,
   } = draft;
   const resumesRef = useRef<ResumeRow[]>(resumes);
+  const saveInProgressRef = useRef(false);
   const location = useLocation();
   const isNewScreeningRoute = location.pathname === routes.newScreening;
   const routeScreeningId = isNewScreeningRoute
@@ -134,6 +154,13 @@ export default function WorkspaceLayout({
   const screeningActions = useScreeningActions();
   const [openingScreening, setOpeningScreening] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [screeningTab, setScreeningTab] = useState<{ path: string; key: string } | null>(null);
+  const activeScreeningTab =
+    screeningTab?.path === location.pathname
+      ? screeningTab.key
+      : isNewScreeningRoute
+        ? 'setup'
+        : 'candidates';
   const [suggestingCriteria, setSuggestingCriteria] = useState(false);
   const [retryingMode, setRetryingMode] = useState<RetryMode | null>(null);
   const [stopping, setStopping] = useState(false);
@@ -143,51 +170,7 @@ export default function WorkspaceLayout({
   const [pageSize, setPageSize] = useState(10);
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [messageApi, contextHolder] = message.useMessage();
-  const clearCompanyWorkspace = () => {
-    queryClient.removeQueries({ queryKey: queryKeys.screenings.root });
-    window.localStorage.removeItem(SCREENING_STORAGE_KEY);
-    dispatchDraft({ type: 'reset' });
-  };
-  const selectCompany = (companyId: string) => {
-    if (companyId === activeCompanyId || !companies.some((company) => company.id === companyId)) {
-      return;
-    }
-    persistActiveCompanyId(companyId);
-    setActiveCompanyId(companyId);
-    clearCompanyWorkspace();
-    navigate(routes.screenings);
-  };
-  const addCreatedCompany = (company: CompanyAccess) => {
-    queryClient.setQueryData<AuthUser | null>(queryKeys.auth.currentUser, (currentUser) =>
-      currentUser
-        ? {
-            ...currentUser,
-            companies: [...currentUser.companies.filter((item) => item.id !== company.id), company],
-          }
-        : currentUser,
-    );
-    persistActiveCompanyId(company.id);
-    setActiveCompanyId(company.id);
-    clearCompanyWorkspace();
-    navigate(routes.screenings);
-  };
-  const handleCompanyArchived = (companyId: string) => {
-    const remainingCompanies = companies.filter((company) => company.id !== companyId);
-    const nextCompany = remainingCompanies[0];
-    queryClient.setQueryData<AuthUser | null>(queryKeys.auth.currentUser, (currentUser) =>
-      currentUser ? { ...currentUser, companies: remainingCompanies } : currentUser,
-    );
-    persistActiveCompanyId(nextCompany?.id ?? null);
-    setActiveCompanyId(nextCompany?.id ?? '');
-    clearCompanyWorkspace();
-    navigate(routes.screenings);
-  };
-  const refreshCompanyMemberships = async () => {
-    const result = await listCompanies();
-    queryClient.setQueryData<AuthUser | null>(queryKeys.auth.currentUser, (currentUser) =>
-      currentUser ? { ...currentUser, companies: result.companies } : currentUser,
-    );
-  };
+  const { modal } = AntApp.useApp();
   useEffect(() => {
     const handleActiveCompanyChange = (event: Event) => {
       const companyId = (event as CustomEvent<string | null>).detail;
@@ -196,6 +179,7 @@ export default function WorkspaceLayout({
       setActiveCompanyId(companyId);
       queryClient.removeQueries({ queryKey: queryKeys.screenings.root });
       window.localStorage.removeItem(SCREENING_STORAGE_KEY);
+      resumesRef.current = [];
       dispatchDraft({ type: 'reset' });
       navigate(routes.screenings);
     };
@@ -209,14 +193,13 @@ export default function WorkspaceLayout({
   const fetchScreening = (id: string) =>
     queryClient.fetchQuery({
       queryKey: queryKeys.screenings.detail(id),
-      queryFn: () => loadScreening(id),
+      queryFn: ({ signal }) => loadScreening(id, signal),
     });
 
   const updateResumes = (next: ResumeRow[]) => {
     resumesRef.current = next;
     dispatchDraft({ type: 'resumes', value: next });
   };
-  const setScreeningId = (value: string | null) => dispatchDraft({ type: 'screening-id', value });
   const setJobFile = (value: typeof jobFile) => dispatchDraft({ type: 'job-file', value });
   const setJobText = (value: string) => dispatchDraft({ type: 'job-text', value });
   const setScreeningName = (value: string) => dispatchDraft({ type: 'screening-name', value });
@@ -225,57 +208,62 @@ export default function WorkspaceLayout({
     dispatchDraft({ type: 'job-requirements', value });
   const setScoringConfig = (value: typeof scoringConfig) =>
     dispatchDraft({ type: 'scoring-config', value });
+  const hydrateScreening = (screening: ScreeningState, pendingResumes: ResumeRow[] = []) => {
+    resumesRef.current = [...screening.resumes, ...pendingResumes];
+    dispatchDraft({ type: 'hydrate', screening, pendingResumes });
+  };
   const syncSavedScreening = useEffectEvent(
     (data: ScreeningApiRecord | undefined, error: Error | null, isPending: boolean) => {
       if (!screeningId || isPending) return;
       if (error) {
         if (error instanceof ApiError && error.status === 404) {
           window.localStorage.removeItem(SCREENING_STORAGE_KEY);
-          dispatchDraft({ type: 'reset' });
+          if (!routeScreeningId) {
+            resumesRef.current = [];
+            dispatchDraft({ type: 'reset' });
+          }
         }
         return;
       }
       if (!data) return;
 
-      const savedScreening = normalizeScreening(data);
       const pendingResumes = resumesRef.current.filter(
         (resume) => resume.id === null && resume.file,
       );
-      resumesRef.current = [...savedScreening.resumes, ...pendingResumes];
-      dispatchDraft({
-        type: 'hydrate',
-        screening: savedScreening,
-        pendingResumes,
-      });
+      hydrateScreening(normalizeScreening(data), pendingResumes);
     },
   );
+  const initializeDraft = useEffectEvent((nextScreeningId: string | null) => {
+    if (screeningId !== nextScreeningId) resumesRef.current = [];
+    dispatchDraft({ type: 'initialize', value: nextScreeningId });
+  });
   useEffect(() => {
-    dispatchDraft({
-      type: 'initialize',
-      value: isNewScreeningRoute
+    initializeDraft(
+      isNewScreeningRoute
         ? null
         : (routeScreeningId ?? window.localStorage.getItem(SCREENING_STORAGE_KEY)),
-    });
+    );
   }, [isNewScreeningRoute, routeScreeningId]);
   useEffect(() => {
-    const handleCompanyAccessDenied = (event: Event) => {
+    const clearDeniedWorkspace = (event: Event, notice: string) => {
       const deniedCompanyId = (event as CustomEvent<string | null>).detail;
       if (!deniedCompanyId || deniedCompanyId !== activeCompanyId) return;
       queryClient.removeQueries({ queryKey: queryKeys.screenings.root });
       window.localStorage.removeItem(SCREENING_STORAGE_KEY);
+      resumesRef.current = [];
       dispatchDraft({ type: 'reset' });
-      messageApi.error('Your access to this company changed. Switch to another available company.');
+      messageApi.error(notice);
     };
-    const handleCompanyViewDenied = (event: Event) => {
-      const deniedCompanyId = (event as CustomEvent<string | null>).detail;
-      if (!deniedCompanyId || deniedCompanyId !== activeCompanyId) return;
-      queryClient.removeQueries({ queryKey: queryKeys.screenings.root });
-      window.localStorage.removeItem(SCREENING_STORAGE_KEY);
-      dispatchDraft({ type: 'reset' });
-      messageApi.error(
+    const handleCompanyAccessDenied = (event: Event) =>
+      clearDeniedWorkspace(
+        event,
+        'Your access to this company changed. Contact your organization administrator.',
+      );
+    const handleCompanyViewDenied = (event: Event) =>
+      clearDeniedWorkspace(
+        event,
         'Your screening view permission was removed. Contact a company administrator.',
       );
-    };
     window.addEventListener('recruitai:company-access-denied', handleCompanyAccessDenied);
     window.addEventListener('recruitai:company-view-access-denied', handleCompanyViewDenied);
     return () => {
@@ -332,6 +320,7 @@ export default function WorkspaceLayout({
   };
 
   const saveScreening = async () => {
+    if (saveInProgressRef.current) return;
     const descriptionError = validateJobDescription(jobText, jobFile);
     if (descriptionError) {
       messageApi.error(descriptionError);
@@ -350,8 +339,28 @@ export default function WorkspaceLayout({
       return;
     }
 
+    const requestCompanyId = getActiveCompanyId();
+    const isSameWorkspace = () => getActiveCompanyId() === requestCompanyId;
+    saveInProgressRef.current = true;
     setSaving(true);
     try {
+      const confirmed = await modal.confirm({
+        title: 'Confirm you can upload these résumés',
+        content: (
+          <p>
+            Confirm that your organization has notified applicants about AI-assisted screening and
+            is authorized to submit these files. Résumé and job text may be processed by your
+            deployment’s AI provider.{' '}
+            <Link to={routes.privacy} target="_blank" rel="noopener noreferrer">
+              Privacy notice
+            </Link>
+          </p>
+        ),
+        okText: 'Confirm and upload',
+      });
+      if (!confirmed || !isSameWorkspace() || window.location.pathname !== location.pathname)
+        return;
+
       let activeScreeningId = screeningId;
       if (!activeScreeningId) {
         const data = await screeningActions.create({
@@ -362,15 +371,13 @@ export default function WorkspaceLayout({
           jobRequirements,
           scoringConfig,
         });
+        if (!isSameWorkspace()) return;
         const saved = normalizeScreening(data);
         activeScreeningId = saved.id;
-        setScreeningId(saved.id);
-        setScreeningName(saved.name);
-        setJobFile(saved.jobFile);
-        setJobText(saved.jobText);
-        setCriteria(saved.criteria);
-        setJobRequirements(saved.jobRequirements);
-        setScoringConfig(saved.scoringConfig);
+        hydrateScreening(
+          saved,
+          resumesRef.current.filter((resume) => resume.id === null && resume.file),
+        );
         window.localStorage.setItem(SCREENING_STORAGE_KEY, saved.id);
       }
 
@@ -385,17 +392,21 @@ export default function WorkspaceLayout({
         const data = await screeningActions.upload({
           screeningId: activeScreeningId,
           files: batchFiles,
+          authorizationConfirmed: true,
         });
+        if (!isSameWorkspace()) return;
         const saved = normalizeScreening(data);
         const batchKeys = new Set(batch.map((resume) => resume.key));
         const remainingLocal = resumesRef.current.filter(
           (resume) => resume.id === null && resume.file && !batchKeys.has(resume.key),
         );
-        updateResumes([...saved.resumes, ...remainingLocal]);
-        setCriteria(saved.criteria);
-        setJobRequirements(saved.jobRequirements);
+        hydrateScreening(saved, remainingLocal);
       }
       setSelectedKeys([]);
+      if (isNewScreeningRoute && window.location.pathname === routes.newScreening) {
+        setScreeningTab(null);
+        navigate(screeningDetailRoute(activeScreeningId), { replace: true });
+      }
       messageApi.success('Resumes queued for local evaluation.');
     } catch (error: unknown) {
       messageApi.error(
@@ -405,6 +416,7 @@ export default function WorkspaceLayout({
         ),
       );
     } finally {
+      saveInProgressRef.current = false;
       setSaving(false);
     }
   };
@@ -437,8 +449,6 @@ export default function WorkspaceLayout({
     setRetryingMode(mode);
     try {
       const result = await screeningActions.retry({ screeningId, mode });
-      const saved = normalizeScreening(await fetchScreening(screeningId));
-      updateResumes(saved.resumes);
       messageApi.success(
         result.queued_count === 0
           ? 'There are no candidates to retry.'
@@ -456,8 +466,6 @@ export default function WorkspaceLayout({
     setStopping(true);
     try {
       const result = await screeningActions.stop(screeningId);
-      const saved = normalizeScreening(await fetchScreening(screeningId));
-      updateResumes(saved.resumes);
       messageApi.success(
         result.stopped_count === 0
           ? 'There are no active candidates to stop.'
@@ -496,7 +504,6 @@ export default function WorkspaceLayout({
 
   function startNewScreening() {
     window.localStorage.removeItem(SCREENING_STORAGE_KEY);
-    setScreeningId(null);
     resumesRef.current = [];
     dispatchDraft({ type: 'reset' });
     setQuery('');
@@ -509,7 +516,12 @@ export default function WorkspaceLayout({
   };
 
   const handleNewScreening = () => {
+    if (saveInProgressRef.current) {
+      messageApi.warning('Wait for the current upload to finish before starting a new screening.');
+      return;
+    }
     startNewScreening();
+    setScreeningTab(null);
     navigate(routes.newScreening);
   };
 
@@ -521,13 +533,7 @@ export default function WorkspaceLayout({
     setOpeningScreening(true);
     try {
       const saved = normalizeScreening(await fetchScreening(id));
-      setScreeningId(saved.id);
-      setScreeningName(saved.name);
-      updateResumes(saved.resumes);
-      setJobFile(saved.jobFile);
-      setJobText(saved.jobText);
-      setCriteria(saved.criteria);
-      setJobRequirements(saved.jobRequirements);
+      hydrateScreening(saved);
       window.localStorage.setItem(SCREENING_STORAGE_KEY, saved.id);
       setQuery('');
       setPage(1);
@@ -542,43 +548,38 @@ export default function WorkspaceLayout({
   };
 
   const openScreeningInList = async (id: string) => {
-    if (await openSavedScreening(id)) navigate(screeningDetailRoute(id));
+    if (await openSavedScreening(id)) {
+      setScreeningTab(null);
+      navigate(screeningDetailRoute(id));
+    }
   };
 
-  const saveDisabled =
-    loading ||
-    saving ||
-    (Boolean(screeningId) && !resumes.some((resume) => resume.id === null && resume.file));
-  const screeningLoadError =
-    screeningId &&
-    screeningQuery.error &&
-    !(screeningQuery.error instanceof ApiError && screeningQuery.error.status === 404)
-      ? getErrorMessage(screeningQuery.error, 'Could not load or refresh the saved screening.')
-      : '';
-  useEffect(() => {
-    if (screeningLoadError) messageApi.error(screeningLoadError);
-  }, [messageApi, screeningLoadError]);
-  useEffect(() => {
-    if (!activeCompany) {
-      messageApi.error(
-        'No company workspace is available for this account. Contact an organization administrator.',
-      );
-    }
-  }, [activeCompany, messageApi]);
+  const hasPendingResumes = resumes.some((resume) => resume.id === null && resume.file);
+  const saveDisabled = loading || saving || (Boolean(screeningId) && !hasPendingResumes);
+  const screeningNotFound =
+    screeningQuery.error instanceof ApiError && screeningQuery.error.status === 404;
   if (!activeCompany) {
-    return <main className="main-content">{contextHolder}</main>;
+    return (
+      <main className="main-content">
+        {contextHolder}
+        <Result
+          status="info"
+          title="No workspace available"
+          subTitle="Ask your organization administrator for access to a company workspace."
+          extra={
+            <Button loading={signingOut} onClick={onSignOut}>
+              Sign out
+            </Button>
+          }
+        />
+      </main>
+    );
   }
   return (
     <WorkspaceShell
       user={user}
-      companies={companies}
-      activeCompany={activeCompany}
-      onSelectCompany={selectCompany}
-      onCompanyCreated={addCreatedCompany}
-      onCompanyArchived={handleCompanyArchived}
-      onCompanyRestored={refreshCompanyMemberships}
       notificationHolder={contextHolder}
-      onShowScreenings={() => navigate(routes.screenings)}
+      signingOut={signingOut}
       onSignOut={onSignOut}
     >
       <Routes>
@@ -586,198 +587,278 @@ export default function WorkspaceLayout({
         <Route
           path={`${routes.screening.slice(1)}/:id`}
           element={
-            <main id="main" className="main-content">
-              <div className="page-heading">
-                <div>
-                  <Text className="eyebrow">AI-ASSISTED HIRING</Text>
-                  <Title level={1}>Resume screening</Title>
-                  <Paragraph className="page-description">
-                    Prepare applicant files and role requirements in one workspace.
-                  </Paragraph>
-                </div>
-                <div className="step-indicator">
-                  <span className="step-dot" />
-                  {screeningId ? 'Screening ready' : 'New screening'}
-                </div>
-              </div>
-
-              {!screeningId && (
-                <div className="screening-name-control">
-                  <Text strong>
-                    Screening name <Text type="danger">*</Text>
-                  </Text>
-                  <Input
-                    aria-label="Screening name"
-                    placeholder="e.g. Senior backend engineer · September hiring"
-                    maxLength={160}
-                    value={screeningName}
-                    onChange={(event) => setScreeningName(event.target.value)}
-                  />
-                </div>
-              )}
-
-              <ScreeningTemplateControls
-                companyId={activeCompany.id}
-                screeningName={screeningName}
-                criteria={criteria}
-                jobRequirements={jobRequirements}
-                scoringConfig={scoringConfig}
-                canManage={activeCompany.permissions.edit}
-                canApply={!screeningId && !loading}
-                onApply={(template) => {
-                  setScreeningName(template.name);
-                  setCriteria(template.criteria);
-                  setJobRequirements(template.job_requirements);
-                  setScoringConfig(template.scoring_config);
-                }}
-              />
-
-              {archivedAt && (
-                <Alert
-                  className="service-notice"
-                  type="info"
-                  showIcon
-                  title="This screening is archived"
-                  description={`Archived on ${new Date(archivedAt).toLocaleString()}. The screening and its candidate records are retained for review.`}
+            routeScreeningId && screeningNotFound ? (
+              <NotFoundPage isAuthenticated />
+            ) : routeScreeningId && screeningQuery.error && !screeningQuery.data ? (
+              <main id="main" tabIndex={-1} className="main-content">
+                <Result
+                  className="screening-load-failure"
+                  status="error"
+                  title="Couldn’t load this screening"
+                  subTitle={getErrorMessage(screeningQuery.error, 'Try again to reconnect.')}
+                  extra={
+                    <Button
+                      type="primary"
+                      loading={screeningQuery.isFetching}
+                      onClick={() => void screeningQuery.refetch()}
+                    >
+                      Try again
+                    </Button>
+                  }
                 />
-              )}
+              </main>
+            ) : (
+              <main id="main" tabIndex={-1} className="main-content">
+                <Link className="screening-back-link" to={routes.screenings}>
+                  <ArrowLeftOutlined aria-hidden="true" />
+                  All screenings
+                </Link>
+                <div className="page-heading">
+                  <div>
+                    <Title level={1}>
+                      {screeningId ? screeningName || 'Resume screening' : 'New screening'}
+                    </Title>
+                    <Paragraph className="page-description">
+                      {screeningId
+                        ? 'Review role criteria, applicants, and candidate evidence.'
+                        : 'Add candidate resumes and define the requirements for this role.'}
+                    </Paragraph>
+                  </div>
+                  {isNewScreeningRoute &&
+                  activeScreeningTab === 'setup' &&
+                  activeCompany.permissions.edit &&
+                  (!screeningId || hasPendingResumes || saving) ? (
+                    <Button
+                      type="primary"
+                      loading={saving}
+                      disabled={saveDisabled}
+                      onClick={saveScreening}
+                    >
+                      {saving
+                        ? 'Uploading resumes…'
+                        : screeningId
+                          ? 'Upload remaining resumes'
+                          : 'Start screening'}
+                    </Button>
+                  ) : screeningId ? (
+                    <div className="step-indicator">{archivedAt ? 'Archived' : 'Saved'}</div>
+                  ) : null}
+                </div>
 
-              <ScreeningSummary
-                resumeCount={resumes.length}
-                hasJobDescription={Boolean(jobFile || jobText.trim())}
-                isSaved={Boolean(screeningId)}
-                isLoading={loading}
-              />
-
-              <Row gutter={[16, 16]} className="intake-row">
-                <Col xs={24} lg={14}>
-                  <ResumeUploader
-                    disabled={!activeCompany.permissions.edit || loading || Boolean(screeningId)}
-                    onBeforeUpload={addResume}
-                    resumes={resumes}
+                {archivedAt && (
+                  <Alert
+                    className="service-notice"
+                    type="info"
+                    showIcon
+                    title="This screening is archived"
+                    description={`Archived on ${new Date(archivedAt).toLocaleString()}. The screening and its candidate records are retained for review.`}
                   />
-                </Col>
-                <Col xs={24} lg={10}>
-                  <JobDescriptionInput
-                    disabled={!activeCompany.permissions.edit || loading || Boolean(screeningId)}
-                    jobFile={jobFile}
-                    jobText={jobText}
-                    onFile={addJobFile}
-                    onRemoveFile={() => {
-                      setJobFile(null);
-                      setJobText('');
-                    }}
-                    onTextChange={(value) => {
-                      setJobText(value);
-                      if (value.trim()) setJobFile(null);
-                    }}
-                    screeningId={screeningId}
-                    canDownload={activeCompany.permissions.download}
-                  />
-                </Col>
-              </Row>
+                )}
 
-              <ScreeningCriteriaEditor
-                criteria={criteria}
-                disabled={!activeCompany.permissions.edit || loading || Boolean(screeningId)}
-                canSuggest={Boolean(jobFile || jobText.trim())}
-                isSuggesting={suggestingCriteria}
-                onChange={setCriteria}
-                onSuggest={suggestCriteria}
-              />
+                <Tabs
+                  key={location.pathname}
+                  className="screening-tabs"
+                  activeKey={activeScreeningTab}
+                  onChange={(key) => setScreeningTab({ path: location.pathname, key })}
+                  items={[
+                    {
+                      key: 'setup',
+                      label: SCREENING_TAB_LABELS.setup,
+                      forceRender: true,
+                      children: (
+                        <div className="screening-tab-content">
+                          {!screeningId && (
+                            <div className="screening-name-control">
+                              <Text strong>
+                                Screening name <Text type="danger">*</Text>
+                              </Text>
+                              <Input
+                                aria-label="Screening name"
+                                placeholder="e.g. Senior backend engineer · September hiring"
+                                maxLength={160}
+                                value={screeningName}
+                                onChange={(event) => setScreeningName(event.target.value)}
+                              />
+                            </div>
+                          )}
 
-              <CandidateResults
-                resumes={resumes}
-                screeningId={screeningId}
-                screeningName={screeningName}
-                companyId={activeCompany.id}
-                currentUserId={user.id}
-                canReviewTeam={activeCompany.permissions.edit && !archivedAt}
-                canEdit={activeCompany.permissions.edit && !archivedAt}
-                canDownload={activeCompany.permissions.download}
-                query={query}
-                page={page}
-                pageSize={pageSize}
-                selectedKeys={selectedKeys}
-                onQueryChange={(value) => {
-                  setQuery(value);
-                  setPage(1);
-                  setSelectedKeys([]);
-                }}
-                onPageChange={(nextPage: number, nextPageSize: number) => {
-                  setPage(nextPage);
-                  setPageSize(nextPageSize);
-                }}
-                onSelectionChange={(keys: Key[]) => {
-                  setSelectedKeys(keys.map(String));
-                }}
-                onDeleteSelected={() => removeResumes(selectedKeys)}
-                onDeleteOne={(key) => removeResumes([key])}
-                deleting={deleting}
-                onSave={saveScreening}
-                canSave={!saveDisabled}
-                isSaving={saving}
-                isSaved={Boolean(screeningId)}
-                retryingMode={retryingMode}
-                stopping={stopping}
-                onRetry={retryScreening}
-                onRetryOne={async (resumeId) => {
-                  if (!screeningId) return;
-                  await screeningActions.retryResume({ screeningId, resumeId });
-                  const saved = normalizeScreening(await fetchScreening(screeningId));
-                  updateResumes(saved.resumes);
-                }}
-                onStop={stopCurrentScreening}
-                onPipelineStageChange={async (resumeId, stage) => {
-                  if (!screeningId) return;
-                  await screeningActions.updatePipelineStage({ screeningId, resumeId, stage });
-                  const saved = normalizeScreening(await fetchScreening(screeningId));
-                  updateResumes(saved.resumes);
-                }}
-                onReview={async (resumeId, score, note) => {
-                  try {
-                    await screeningActions.review({ resumeId, score, note, screeningId });
-                    if (screeningId) {
-                      const saved = normalizeScreening(await fetchScreening(screeningId));
-                      updateResumes(saved.resumes);
-                    }
-                    messageApi.success('Recruiter score and reason saved.');
-                  } catch (error: unknown) {
-                    messageApi.error(getErrorMessage(error, 'Could not save the review.'));
-                    throw error;
-                  }
-                }}
-                rankingMetrics={screeningQuery.data?.ranking_metrics ?? null}
-                onRelevanceChange={async (resumeId, relevance) => {
-                  if (!screeningId) return;
-                  try {
-                    await screeningActions.reviewRelevance({ resumeId, relevance, screeningId });
-                    const saved = normalizeScreening(await fetchScreening(screeningId));
-                    updateResumes(saved.resumes);
-                    messageApi.success(
-                      relevance === null
-                        ? 'Recruiter relevance rating cleared.'
-                        : 'Recruiter relevance rating saved.',
-                    );
-                  } catch (error: unknown) {
-                    messageApi.error(
-                      getErrorMessage(error, 'Could not save the relevance rating.'),
-                    );
-                    throw error;
-                  }
-                }}
-              />
-              <footer className="page-footer">
-                AI output supports recruiter review. Final hiring decisions remain with people.
-              </footer>
-            </main>
+                          <ScreeningTemplateControls
+                            companyId={activeCompany.id}
+                            screeningName={screeningName}
+                            criteria={criteria}
+                            jobRequirements={jobRequirements}
+                            scoringConfig={scoringConfig}
+                            canManage={activeCompany.permissions.edit}
+                            canApply={!screeningId && !loading}
+                            onApply={(template) => {
+                              setScreeningName(template.name);
+                              setCriteria(template.criteria);
+                              setJobRequirements(template.job_requirements);
+                              setScoringConfig(template.scoring_config);
+                            }}
+                          />
+
+                          <ScreeningSummary
+                            resumeCount={resumes.length}
+                            hasJobDescription={Boolean(jobFile || jobText.trim())}
+                            isSaved={Boolean(screeningId)}
+                            isLoading={loading}
+                          />
+
+                          <Row gutter={[16, 16]} className="intake-row">
+                            <Col xs={24} lg={14}>
+                              <ResumeUploader
+                                disabled={
+                                  !activeCompany.permissions.edit || loading || Boolean(screeningId)
+                                }
+                                onBeforeUpload={addResume}
+                                resumes={resumes}
+                              />
+                            </Col>
+                            <Col xs={24} lg={10}>
+                              <JobDescriptionInput
+                                disabled={
+                                  !activeCompany.permissions.edit || loading || Boolean(screeningId)
+                                }
+                                jobFile={jobFile}
+                                jobText={jobText}
+                                onFile={addJobFile}
+                                onRemoveFile={() => {
+                                  setJobFile(null);
+                                  setJobText('');
+                                }}
+                                onTextChange={(value) => {
+                                  setJobText(value);
+                                  if (value.trim()) setJobFile(null);
+                                }}
+                                screeningId={screeningId}
+                                canDownload={activeCompany.permissions.download}
+                              />
+                            </Col>
+                          </Row>
+
+                          <ScreeningCriteriaEditor
+                            criteria={criteria}
+                            disabled={
+                              !activeCompany.permissions.edit || loading || Boolean(screeningId)
+                            }
+                            canSuggest={Boolean(jobFile || jobText.trim())}
+                            isSuggesting={suggestingCriteria}
+                            onChange={setCriteria}
+                            onSuggest={suggestCriteria}
+                          />
+                        </div>
+                      ),
+                    },
+                    {
+                      key: 'candidates',
+                      label: SCREENING_TAB_LABELS.candidates,
+                      forceRender: true,
+                      children: (
+                        <div className="screening-tab-content">
+                          <CandidateResults
+                            resumes={resumes}
+                            screeningId={screeningId}
+                            screeningName={screeningName}
+                            companyId={activeCompany.id}
+                            currentUserId={user.id}
+                            canReviewTeam={activeCompany.permissions.edit && !archivedAt}
+                            canEdit={activeCompany.permissions.edit && !archivedAt}
+                            canDownload={activeCompany.permissions.download}
+                            query={query}
+                            page={page}
+                            pageSize={pageSize}
+                            selectedKeys={selectedKeys}
+                            onQueryChange={(value) => {
+                              setQuery(value);
+                              setPage(1);
+                              setSelectedKeys([]);
+                            }}
+                            onPageChange={(nextPage: number, nextPageSize: number) => {
+                              setPage(nextPage);
+                              setPageSize(nextPageSize);
+                            }}
+                            onSelectionChange={(keys: Key[]) => {
+                              setSelectedKeys(keys.map(String));
+                            }}
+                            onDeleteSelected={() => removeResumes(selectedKeys)}
+                            onDeleteOne={(key) => removeResumes([key])}
+                            deleting={deleting}
+                            onSave={saveScreening}
+                            canSave={!saveDisabled}
+                            isSaving={saving}
+                            isSaved={Boolean(screeningId)}
+                            retryingMode={retryingMode}
+                            stopping={stopping}
+                            onRetry={retryScreening}
+                            onRetryOne={async (resumeId) => {
+                              if (!screeningId) return;
+                              await screeningActions.retryResume({ screeningId, resumeId });
+                            }}
+                            onStop={stopCurrentScreening}
+                            onPipelineStageChange={async (resumeId, stage) => {
+                              if (!screeningId) return;
+                              await screeningActions.updatePipelineStage({
+                                screeningId,
+                                resumeId,
+                                stage,
+                              });
+                            }}
+                            onReview={async (resumeId, score, note) => {
+                              try {
+                                await screeningActions.review({
+                                  resumeId,
+                                  score,
+                                  note,
+                                  screeningId,
+                                });
+                                messageApi.success('Recruiter score and reason saved.');
+                              } catch (error: unknown) {
+                                messageApi.error(
+                                  getErrorMessage(error, 'Could not save the review.'),
+                                );
+                                throw error;
+                              }
+                            }}
+                            rankingMetrics={screeningQuery.data?.ranking_metrics ?? null}
+                            onRelevanceChange={async (resumeId, relevance) => {
+                              if (!screeningId) return;
+                              try {
+                                await screeningActions.reviewRelevance({
+                                  resumeId,
+                                  relevance,
+                                  screeningId,
+                                });
+                                messageApi.success(
+                                  relevance === null
+                                    ? 'Recruiter relevance rating cleared.'
+                                    : 'Recruiter relevance rating saved.',
+                                );
+                              } catch (error: unknown) {
+                                messageApi.error(
+                                  getErrorMessage(error, 'Could not save the relevance rating.'),
+                                );
+                                throw error;
+                              }
+                            }}
+                          />
+                        </div>
+                      ),
+                    },
+                  ]}
+                />
+                <footer className="page-footer">
+                  AI output supports recruiter review. Final hiring decisions remain with people.
+                </footer>
+              </main>
+            )
           }
         />
 
         <Route
           path={routes.screenings.slice(1)}
           element={
-            <main id="main" className="main-content screenings-page">
+            <main id="main" tabIndex={-1} className="main-content screenings-page">
               <ScreeningsList
                 onOpen={openScreeningInList}
                 onNewScreening={handleNewScreening}

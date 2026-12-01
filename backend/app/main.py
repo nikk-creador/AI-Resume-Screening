@@ -1,10 +1,11 @@
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from collections import deque
 from datetime import datetime, timezone
 import hashlib
 import hmac
 from io import BytesIO
 import json
+import logging
 import mimetypes
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ import re
 import secrets
 from threading import Event, Lock, Thread
 from time import monotonic
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 from urllib.parse import quote
 from zipfile import BadZipFile, ZipFile
@@ -21,7 +22,7 @@ from zipfile import BadZipFile, ZipFile
 from google.auth.exceptions import GoogleAuthError
 import jwt
 from docx import Document
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, ValidationError
@@ -56,13 +57,11 @@ from .database import (
 from .evaluation import EvaluationCriterion, extract_pdf_text, suggest_criteria
 from .matching import JobRequirement, MatchingWeights, default_matching_weights
 from .models import (
-    AuditLog,
     CandidateAssignment,
     CandidateReview,
     Company,
     CompanyInvitation,
     CompanyMembership,
-    CompanyRetentionPolicy,
     Organization,
     OrganizationMembership,
     Resume,
@@ -77,13 +76,14 @@ from .tenancy import (
     company_access_payload,
     create_default_tenant,
     get_company_user,
-    invitation_expiry,
     require_company_permission,
     screening_company_scope,
     write_audit_log,
 )
 from .worker import run_worker
 from .retention import run_retention_worker
+
+logger = logging.getLogger(__name__)
 
 MAX_FILE_SIZE = 10 * 1024 * 1024
 MAX_RESUMES_PER_ARCHIVE = 100
@@ -98,31 +98,6 @@ MAX_EVALUATION_CRITERIA = 20
 
 class BulkDeleteResumes(BaseModel):
     resume_ids: list[str]
-
-
-class OrganizationCreateRequest(BaseModel):
-    name: str = Field(min_length=2, max_length=160)
-    initial_company_name: str = Field(min_length=2, max_length=160)
-
-
-class CompanyCreateRequest(BaseModel):
-    name: str = Field(min_length=2, max_length=160)
-    parent_company_id: str | None = None
-
-
-class InviteCompanyMemberRequest(BaseModel):
-    email: str = Field(min_length=3, max_length=320)
-    can_view: bool = True
-    can_edit: bool = False
-    can_download: bool = False
-    can_manage_members: bool = False
-
-
-class UpdateCompanyMemberRequest(BaseModel):
-    can_view: bool | None = None
-    can_edit: bool | None = None
-    can_download: bool | None = None
-    can_manage_members: bool | None = None
 
 
 class AcceptCompanyInvitationRequest(BaseModel):
@@ -191,14 +166,6 @@ class CandidateTeamReviewRequest(BaseModel):
 
 class UpdatePipelineStageRequest(BaseModel):
     stage: Literal["new", "in_review", "interview", "decision"]
-
-
-class CompanyRetentionPolicyRequest(BaseModel):
-    enabled: bool = False
-    resume_after_days: int = Field(default=365, ge=1, le=3650)
-    resume_action: Literal["archive", "delete"] = "archive"
-    screening_after_days: int = Field(default=730, ge=1, le=3650)
-    screening_action: Literal["archive", "delete"] = "archive"
 
 
 @asynccontextmanager
@@ -411,46 +378,6 @@ def membership_role(can_view: bool, can_edit: bool, can_download: bool, can_mana
     if can_edit:
         return "recruiter"
     return "viewer"
-
-
-def invitation_payload(invitation: CompanyInvitation) -> dict:
-    return {
-        "id": invitation.id,
-        "email": invitation.email,
-        "role": invitation.role,
-        "permissions": {
-            "view": invitation.can_view,
-            "edit": invitation.can_edit,
-            "download": invitation.can_download,
-            "manage_members": invitation.can_manage_members,
-        },
-        "expires_at": iso_utc(invitation.expires_at),
-    }
-
-
-def deliver_company_invitation(
-    db: Session,
-    invitation: CompanyInvitation,
-    company: Company,
-    raw_token: str,
-) -> str | None:
-    action_url = auth_action_url("/accept-invitation", raw_token)
-    try:
-        send_auth_email(
-            invitation.email,
-            f"Join {company.name} on RecruitAI",
-            action_url,
-            invitation=True,
-        )
-    except (OSError, RuntimeError, ValueError) as error:
-        invitation.revoked_at = datetime.now(timezone.utc)
-        invitation.status = "revoked"
-        db.commit()
-        raise HTTPException(
-            status_code=503,
-            detail="Invitation email could not be sent. Try again later.",
-        ) from error
-    return action_url if APP_ENV != "production" else None
 
 
 def auth_action_url(path: str, token: str) -> str:
@@ -771,8 +698,8 @@ async def store_resume_uploads(
 
         storage_name = f"{uuid4().hex}{Path(filename).suffix.lower()}"
         file_path = UPLOAD_DIR / storage_name
-        file_path.write_bytes(content)
         uploaded_paths.append(file_path)
+        file_path.write_bytes(content)
         resume = Resume(
             id=str(uuid4()),
             filename=filename,
@@ -923,8 +850,11 @@ def google_login(
 
 @app.get("/api/auth/me", tags=["authentication"])
 def current_user(
-    db: Session = Depends(get_db), user: User = Depends(get_current_user)
+    response: Response,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
     return {"user": auth_user_payload(db, user)}
 
 
@@ -937,545 +867,9 @@ def logout(response: Response) -> Response:
         secure=APP_ENV == "production",
         samesite="strict",
     )
+    response.headers["Cache-Control"] = "no-store"
     response.status_code = status.HTTP_204_NO_CONTENT
     return response
-
-
-@app.post("/api/organizations", status_code=status.HTTP_201_CREATED, tags=["organizations"])
-def create_organization(
-    payload: OrganizationCreateRequest,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> dict:
-    organization_name = payload.name.strip()
-    initial_company_name = payload.initial_company_name.strip()
-    if len(organization_name) < 2 or len(initial_company_name) < 2:
-        raise HTTPException(status_code=422, detail="Enter organization and company names with at least two characters.")
-    organization = Organization(id=str(uuid4()), name=organization_name)
-    company = Company(
-        id=str(uuid4()),
-        organization_id=organization.id,
-        name=initial_company_name,
-    )
-    db.add(organization)
-    db.flush()
-    db.add(company)
-    db.flush()
-    db.add_all(
-        [
-            OrganizationMembership(
-                id=str(uuid4()), organization_id=organization.id, user_id=user.id,
-                role="admin", status="active",
-            ),
-            CompanyMembership(
-                id=str(uuid4()), company_id=company.id, user_id=user.id,
-                role="company_admin", status="active", can_view=True, can_edit=True,
-                can_download=True, can_manage_members=True,
-            ),
-        ]
-    )
-    user.default_company_id = company.id
-    write_audit_log(
-        db, user=user, company=company, action="organization.created",
-        resource_type="organization", resource_id=organization.id,
-    )
-    db.commit()
-    return {
-        "organization_id": organization.id,
-        "organization_name": organization.name,
-        "company_id": company.id,
-        "company_name": company.name,
-    }
-
-
-@app.get("/api/companies", tags=["organizations"])
-def list_user_companies(
-    db: Session = Depends(get_db), user: User = Depends(get_current_user)
-) -> dict:
-    rows = db.execute(
-        select(CompanyMembership, Company, Organization)
-        .join(Company, Company.id == CompanyMembership.company_id)
-        .join(Organization, Organization.id == Company.organization_id)
-        .where(
-            CompanyMembership.user_id == user.id,
-            CompanyMembership.is_active.is_(True),
-            Company.is_active.is_(True),
-            Organization.is_active.is_(True),
-        )
-        .order_by(Organization.name, Company.name)
-    ).all()
-    organization_roles = {
-        membership.organization_id: membership.role
-        for membership in db.scalars(
-            select(OrganizationMembership).where(
-                OrganizationMembership.user_id == user.id,
-                OrganizationMembership.is_active.is_(True),
-            )
-        ).all()
-    }
-    return {
-        "default_company_id": user.default_company_id,
-        "companies": [
-            company_access_payload(
-                membership, company, organization, organization_roles.get(organization.id)
-            )
-            for membership, company, organization in rows
-        ],
-    }
-
-
-@app.post(
-    "/api/organizations/{organization_id}/companies",
-    status_code=status.HTTP_201_CREATED,
-    tags=["organizations"],
-)
-def create_company(
-    organization_id: str,
-    payload: CompanyCreateRequest,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> dict:
-    organization = db.get(Organization, organization_id)
-    organization_membership = db.scalar(
-        select(OrganizationMembership).where(
-            OrganizationMembership.organization_id == organization_id,
-            OrganizationMembership.user_id == user.id,
-            OrganizationMembership.is_active.is_(True),
-            OrganizationMembership.role == "admin",
-        )
-    )
-    if organization is None or not organization.is_active or organization_membership is None:
-        raise HTTPException(status_code=404, detail="Organization not found.")
-    company_name = payload.name.strip()
-    if len(company_name) < 2:
-        raise HTTPException(status_code=422, detail="Enter a company name with at least two characters.")
-    if payload.parent_company_id:
-        parent = db.get(Company, payload.parent_company_id)
-        if parent is None or parent.organization_id != organization_id or not parent.is_active:
-            raise HTTPException(status_code=422, detail="Choose a parent company in this organization.")
-
-    company = Company(
-        id=str(uuid4()),
-        organization_id=organization_id,
-        parent_company_id=payload.parent_company_id,
-        name=company_name,
-    )
-    db.add(company)
-    db.flush()
-    db.add(
-        CompanyMembership(
-            id=str(uuid4()), company_id=company.id, user_id=user.id,
-            role="company_admin", status="active", can_view=True, can_edit=True,
-            can_download=True, can_manage_members=True,
-        )
-    )
-    write_audit_log(
-        db, user=user, company=company, action="company.created",
-        resource_type="company", resource_id=company.id,
-    )
-    db.commit()
-    return {
-        "id": company.id,
-        "name": company.name,
-        "organization_id": organization_id,
-        "parent_company_id": company.parent_company_id,
-    }
-
-
-@app.get("/api/organizations/{organization_id}/companies", tags=["organizations"])
-def list_organization_companies(
-    organization_id: str,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> dict:
-    organization = db.get(Organization, organization_id)
-    organization_admin = db.scalar(
-        select(OrganizationMembership.id).where(
-            OrganizationMembership.organization_id == organization_id,
-            OrganizationMembership.user_id == user.id,
-            OrganizationMembership.role == "admin",
-            OrganizationMembership.is_active.is_(True),
-        )
-    )
-    if organization is None or organization_admin is None:
-        raise HTTPException(status_code=404, detail="Organization not found.")
-    companies = db.scalars(
-        select(Company).where(Company.organization_id == organization_id)
-        .order_by(Company.name)
-    ).all()
-    return {"companies": [
-        {
-            "id": company.id,
-            "name": company.name,
-            "parent_company_id": company.parent_company_id,
-            "is_active": company.is_active,
-        }
-        for company in companies
-    ]}
-
-
-@app.post("/api/companies/{company_id}/archive", tags=["organizations"])
-def archive_company(
-    company_id: str,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> dict:
-    company = db.get(Company, company_id)
-    organization_admin = db.scalar(
-        select(OrganizationMembership.id).where(
-            OrganizationMembership.organization_id == (company.organization_id if company else ""),
-            OrganizationMembership.user_id == user.id,
-            OrganizationMembership.role == "admin",
-            OrganizationMembership.is_active.is_(True),
-        )
-    )
-    if company is None or organization_admin is None:
-        raise HTTPException(status_code=404, detail="Company not found.")
-    if not company.is_active:
-        return {"archived": True, "company_id": company.id}
-    active_children = db.scalar(
-        select(func.count()).select_from(Company).where(
-            Company.parent_company_id == company.id,
-            Company.is_active.is_(True),
-        )
-    ) or 0
-    if active_children:
-        raise HTTPException(status_code=409, detail="Archive active subsidiary companies first.")
-    other_accessible_companies = db.scalar(
-        select(func.count())
-        .select_from(CompanyMembership)
-        .join(Company, Company.id == CompanyMembership.company_id)
-        .where(
-            CompanyMembership.user_id == user.id,
-            CompanyMembership.is_active.is_(True),
-            Company.is_active.is_(True),
-            Company.id != company.id,
-        )
-    ) or 0
-    if other_accessible_companies == 0:
-        raise HTTPException(status_code=409, detail="Create or join another company before archiving your only active company.")
-    write_audit_log(
-        db, user=user, company=company, action="company.archived",
-        resource_type="company", resource_id=company.id,
-    )
-    company.is_active = False
-    db.commit()
-    return {"archived": True, "company_id": company.id}
-
-
-@app.post("/api/companies/{company_id}/restore", tags=["organizations"])
-def restore_company(
-    company_id: str,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> dict:
-    company = db.get(Company, company_id)
-    organization_admin = db.scalar(
-        select(OrganizationMembership.id).where(
-            OrganizationMembership.organization_id == (company.organization_id if company else ""),
-            OrganizationMembership.user_id == user.id,
-            OrganizationMembership.role == "admin",
-            OrganizationMembership.is_active.is_(True),
-        )
-    )
-    if company is None or organization_admin is None:
-        raise HTTPException(status_code=404, detail="Company not found.")
-    organization = db.get(Organization, company.organization_id)
-    if organization is None or not organization.is_active:
-        raise HTTPException(status_code=409, detail="Restore the organization before restoring this company.")
-    if company.parent_company_id:
-        parent = db.get(Company, company.parent_company_id)
-        if parent is None or not parent.is_active:
-            raise HTTPException(status_code=409, detail="Restore the parent company before restoring this company.")
-    company.is_active = True
-    write_audit_log(
-        db, user=user, company=company, action="company.restored",
-        resource_type="company", resource_id=company.id,
-    )
-    db.commit()
-    return {"restored": True, "company_id": company.id}
-
-
-@app.get("/api/companies/{company_id}/members", tags=["organizations"])
-def list_company_members(
-    company_id: str,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_company_user),
-) -> dict:
-    require_selected_company(user, company_id)
-    require_company_permission(user, "can_manage_members")
-    rows = db.execute(
-        select(CompanyMembership, User)
-        .join(User, User.id == CompanyMembership.user_id)
-        .where(CompanyMembership.company_id == company_id)
-        .order_by(User.full_name, User.email)
-    ).all()
-    return {
-        "members": [
-            {
-                "user_id": member_user.id,
-                "email": member_user.email,
-                "full_name": member_user.full_name,
-                "role": membership.role,
-                "is_active": membership.is_active,
-                "permissions": {
-                    "view": membership.can_view,
-                    "edit": membership.can_edit,
-                    "download": membership.can_download,
-                    "manage_members": membership.can_manage_members,
-                },
-            }
-            for membership, member_user in rows
-        ]
-    }
-
-
-@app.patch("/api/companies/{company_id}/members/{member_user_id}", tags=["organizations"])
-def update_company_member(
-    company_id: str,
-    member_user_id: str,
-    payload: UpdateCompanyMemberRequest,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_company_user),
-) -> dict:
-    require_selected_company(user, company_id)
-    require_company_permission(user, "can_manage_members")
-    membership = db.scalar(
-        select(CompanyMembership).where(
-            CompanyMembership.company_id == company_id,
-            CompanyMembership.user_id == member_user_id,
-        )
-    )
-    company = db.get(Company, company_id)
-    if membership is None or company is None:
-        raise HTTPException(status_code=404, detail="Member not found.")
-    changes = payload.model_dump(exclude_unset=True)
-    if not changes:
-        raise HTTPException(status_code=422, detail="Choose at least one access permission.")
-    next_permissions = {
-        "can_view": changes.get("can_view", membership.can_view),
-        "can_edit": changes.get("can_edit", membership.can_edit),
-        "can_download": changes.get("can_download", membership.can_download),
-        "can_manage_members": changes.get("can_manage_members", membership.can_manage_members),
-    }
-    if not next_permissions["can_view"] and any(
-        next_permissions[key] for key in ("can_edit", "can_download", "can_manage_members")
-    ):
-        raise HTTPException(status_code=422, detail="Edit, download, and member management require view access.")
-    if membership.is_active and membership.can_manage_members and not next_permissions["can_manage_members"]:
-        other_admins = db.scalar(
-            select(func.count()).select_from(CompanyMembership).where(
-                CompanyMembership.company_id == company_id,
-                CompanyMembership.is_active.is_(True),
-                CompanyMembership.can_manage_members.is_(True),
-                CompanyMembership.user_id != member_user_id,
-            )
-        ) or 0
-        if other_admins == 0:
-            raise HTTPException(status_code=409, detail="A company must keep at least one member manager.")
-    for key, value in next_permissions.items():
-        setattr(membership, key, value)
-    membership.role = membership_role(**next_permissions)
-    write_audit_log(
-        db, user=user, company=company, action="membership.permissions_changed",
-        resource_type="user", resource_id=member_user_id, details=next_permissions,
-    )
-    db.commit()
-    return {"user_id": member_user_id, "role": membership.role, "permissions": {
-        "view": membership.can_view, "edit": membership.can_edit,
-        "download": membership.can_download, "manage_members": membership.can_manage_members,
-    }}
-
-
-@app.delete("/api/companies/{company_id}/members/{member_user_id}", tags=["organizations"])
-def revoke_company_member(
-    company_id: str,
-    member_user_id: str,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_company_user),
-) -> dict:
-    require_selected_company(user, company_id)
-    require_company_permission(user, "can_manage_members")
-    membership = db.scalar(
-        select(CompanyMembership).where(
-            CompanyMembership.company_id == company_id,
-            CompanyMembership.user_id == member_user_id,
-            CompanyMembership.is_active.is_(True),
-        )
-    )
-    company = db.get(Company, company_id)
-    if membership is None or company is None:
-        raise HTTPException(status_code=404, detail="Member not found.")
-    if membership.can_manage_members:
-        other_admins = db.scalar(
-            select(func.count()).select_from(CompanyMembership).where(
-                CompanyMembership.company_id == company_id,
-                CompanyMembership.is_active.is_(True),
-                CompanyMembership.can_manage_members.is_(True),
-                CompanyMembership.user_id != member_user_id,
-            )
-        ) or 0
-        if other_admins == 0:
-            raise HTTPException(status_code=409, detail="A company must keep at least one member manager.")
-    membership.is_active = False
-    membership.status = "inactive"
-    write_audit_log(
-        db, user=user, company=company, action="membership.revoked",
-        resource_type="user", resource_id=member_user_id,
-    )
-    db.commit()
-    return {"revoked": True, "user_id": member_user_id}
-
-
-@app.post("/api/companies/{company_id}/invitations", status_code=status.HTTP_201_CREATED, tags=["organizations"])
-def invite_company_member(
-    company_id: str,
-    payload: InviteCompanyMemberRequest,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_company_user),
-) -> dict:
-    require_selected_company(user, company_id)
-    require_company_permission(user, "can_manage_members")
-    email = normalize_email(payload.email)
-    if "@" not in email:
-        raise HTTPException(status_code=422, detail="Enter a valid email address.")
-    permissions = payload.model_dump(exclude={"email"})
-    if not permissions["can_view"]:
-        raise HTTPException(status_code=422, detail="An invitation must grant screening view access.")
-    if not permissions["can_view"] and any(
-        permissions[key] for key in ("can_edit", "can_download", "can_manage_members")
-    ):
-        raise HTTPException(status_code=422, detail="Edit, download, and member management require view access.")
-    existing = db.scalar(select(User).where(User.email == email))
-    if existing and db.scalar(
-        select(CompanyMembership.id).where(
-            CompanyMembership.company_id == company_id,
-            CompanyMembership.user_id == existing.id,
-            CompanyMembership.is_active.is_(True),
-        )
-    ):
-        raise HTTPException(status_code=409, detail="This user is already a member of the company.")
-    pending = db.scalars(
-        select(CompanyInvitation).where(
-            CompanyInvitation.company_id == company_id,
-            CompanyInvitation.email == email,
-            CompanyInvitation.accepted_at.is_(None),
-            CompanyInvitation.revoked_at.is_(None),
-        )
-    ).all()
-    now = datetime.now(timezone.utc)
-    for previous in pending:
-        previous.revoked_at = now
-        previous.status = "revoked"
-    company = db.get(Company, company_id)
-    if company is None:
-        raise HTTPException(status_code=404, detail="Company not found.")
-    raw_token = secrets.token_urlsafe(32)
-    token_digest = hashlib.sha256(raw_token.encode()).hexdigest()
-    invitation = CompanyInvitation(
-        id=str(uuid4()),
-        company_id=company_id,
-        email=email,
-        token_digest=token_digest,
-        token_hash=token_digest,
-        invited_by_id=user.id,
-        invited_by=user.id,
-        role=membership_role(**permissions),
-        status="pending",
-        expires_at=invitation_expiry(),
-        **permissions,
-    )
-    db.add(invitation)
-    write_audit_log(
-        db, user=user, company=company, action="invitation.created",
-        resource_type="invitation", resource_id=invitation.id, details={"email": email},
-    )
-    db.commit()
-    action_url = deliver_company_invitation(db, invitation, company, raw_token)
-    return {"invitation": invitation_payload(invitation), "action_url": action_url}
-
-
-@app.get("/api/companies/{company_id}/invitations", tags=["organizations"])
-def list_company_invitations(
-    company_id: str,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_company_user),
-) -> dict:
-    require_selected_company(user, company_id)
-    require_company_permission(user, "can_manage_members")
-    invitations = db.scalars(
-        select(CompanyInvitation).where(
-            CompanyInvitation.company_id == company_id,
-            CompanyInvitation.accepted_at.is_(None),
-            CompanyInvitation.revoked_at.is_(None),
-        ).order_by(CompanyInvitation.created_at.desc())
-    ).all()
-    return {"invitations": [invitation_payload(invitation) for invitation in invitations]}
-
-
-@app.delete("/api/companies/{company_id}/invitations/{invitation_id}", tags=["organizations"])
-def revoke_company_invitation(
-    company_id: str,
-    invitation_id: str,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_company_user),
-) -> dict:
-    require_selected_company(user, company_id)
-    require_company_permission(user, "can_manage_members")
-    invitation = db.scalar(
-        select(CompanyInvitation).where(
-            CompanyInvitation.id == invitation_id,
-            CompanyInvitation.company_id == company_id,
-            CompanyInvitation.accepted_at.is_(None),
-            CompanyInvitation.revoked_at.is_(None),
-        )
-    )
-    company = db.get(Company, company_id)
-    if invitation is None or company is None:
-        raise HTTPException(status_code=404, detail="Invitation not found.")
-    invitation.revoked_at = datetime.now(timezone.utc)
-    invitation.status = "revoked"
-    write_audit_log(
-        db, user=user, company=company, action="invitation.revoked",
-        resource_type="invitation", resource_id=invitation.id,
-    )
-    db.commit()
-    return {"revoked": True}
-
-
-@app.post("/api/companies/{company_id}/invitations/{invitation_id}/resend", tags=["organizations"])
-def resend_company_invitation(
-    company_id: str,
-    invitation_id: str,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_company_user),
-) -> dict:
-    require_selected_company(user, company_id)
-    require_company_permission(user, "can_manage_members")
-    invitation = db.scalar(
-        select(CompanyInvitation).where(
-            CompanyInvitation.id == invitation_id,
-            CompanyInvitation.company_id == company_id,
-            CompanyInvitation.accepted_at.is_(None),
-            CompanyInvitation.revoked_at.is_(None),
-        )
-    )
-    company = db.get(Company, company_id)
-    if invitation is None or company is None:
-        raise HTTPException(status_code=404, detail="Invitation not found.")
-    raw_token = secrets.token_urlsafe(32)
-    invitation.token_digest = hashlib.sha256(raw_token.encode()).hexdigest()
-    invitation.token_hash = invitation.token_digest
-    invitation.status = "pending"
-    invitation.expires_at = invitation_expiry()
-    invitation.created_at = datetime.now(timezone.utc)
-    write_audit_log(
-        db, user=user, company=company, action="invitation.resent",
-        resource_type="invitation", resource_id=invitation.id,
-    )
-    db.commit()
-    action_url = deliver_company_invitation(db, invitation, company, raw_token)
-    return {"invitation": invitation_payload(invitation), "action_url": action_url}
 
 
 @app.get("/api/invitations/{token}", tags=["organizations"])
@@ -1596,98 +990,6 @@ def accept_company_invitation(
     return {"user": auth_user_payload(db, user)}
 
 
-@app.get("/api/companies/{company_id}/audit-log", tags=["organizations"])
-def list_company_audit_log(
-    company_id: str,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_company_user),
-) -> dict:
-    require_selected_company(user, company_id)
-    require_company_permission(user, "can_manage_members")
-    events = db.scalars(
-        select(AuditLog).where(AuditLog.company_id == company_id)
-        .order_by(AuditLog.created_at.desc()).limit(100)
-    ).all()
-    return {"events": [
-        {
-            "id": event.id, "actor_id": event.actor_id, "action": event.action,
-            "resource_type": event.resource_type, "resource_id": event.resource_id,
-            "details": event.details, "created_at": iso_utc(event.created_at),
-        }
-        for event in events
-    ]}
-
-
-@app.get("/api/companies/{company_id}/retention-policy", tags=["organizations"])
-def get_company_retention_policy(
-    company_id: str,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_company_user),
-) -> dict:
-    require_selected_company(user, company_id)
-    require_company_permission(user, "can_manage_members")
-    policy = db.get(CompanyRetentionPolicy, company_id)
-    return {
-        "company_id": company_id,
-        "enabled": policy.enabled if policy else False,
-        "resume_after_days": policy.resume_after_days if policy else 365,
-        "resume_action": policy.resume_action if policy else "archive",
-        "screening_after_days": policy.screening_after_days if policy else 730,
-        "screening_action": policy.screening_action if policy else "archive",
-        "updated_at": iso_utc(policy.updated_at) if policy else None,
-    }
-
-
-@app.put("/api/companies/{company_id}/retention-policy", tags=["organizations"])
-def update_company_retention_policy(
-    company_id: str,
-    payload: CompanyRetentionPolicyRequest,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_company_user),
-) -> dict:
-    require_selected_company(user, company_id)
-    require_company_permission(user, "can_manage_members")
-    company = db.get(Company, company_id)
-    if company is None:
-        raise HTTPException(status_code=404, detail="Company not found.")
-    policy = db.get(CompanyRetentionPolicy, company_id)
-    if policy is None:
-        policy = CompanyRetentionPolicy(company_id=company_id)
-        db.add(policy)
-    policy.enabled = payload.enabled
-    policy.resume_after_days = payload.resume_after_days
-    policy.resume_action = payload.resume_action
-    policy.screening_after_days = payload.screening_after_days
-    policy.screening_action = payload.screening_action
-    policy.updated_by_id = user.id
-    policy.updated_at = datetime.now(timezone.utc)
-    write_audit_log(
-        db,
-        user=user,
-        company=company,
-        action="retention.policy_updated",
-        resource_type="company",
-        resource_id=company_id,
-        details={
-            "enabled": policy.enabled,
-            "resume_after_days": policy.resume_after_days,
-            "resume_action": policy.resume_action,
-            "screening_after_days": policy.screening_after_days,
-            "screening_action": policy.screening_action,
-        },
-    )
-    db.commit()
-    return {
-        "company_id": company_id,
-        "enabled": policy.enabled,
-        "resume_after_days": policy.resume_after_days,
-        "resume_action": policy.resume_action,
-        "screening_after_days": policy.screening_after_days,
-        "screening_action": policy.screening_action,
-        "updated_at": iso_utc(policy.updated_at),
-    }
-
-
 @app.get("/api/screening-templates", tags=["screening templates"])
 def list_screening_templates(
     db: Session = Depends(get_db),
@@ -1782,6 +1084,22 @@ def delete_screening_template(
     return {"deleted": True, "template_id": template_id}
 
 
+@contextmanager
+def resume_upload_transaction(db: Session):
+    uploaded_paths: list[Path] = []
+    try:
+        yield uploaded_paths
+        db.commit()
+    except Exception:
+        db.rollback()
+        for file_path in uploaded_paths:
+            try:
+                file_path.unlink(missing_ok=True)
+            except OSError:
+                logger.exception("Could not clean up a failed upload.")
+        raise
+
+
 @app.post("/api/screenings", status_code=status.HTTP_201_CREATED, tags=["screenings"])
 async def create_screening(
     screening_name: str = Form(..., min_length=2, max_length=160),
@@ -1793,8 +1111,11 @@ async def create_screening(
     scoring_config: str = Form(default=""),
     db: Session = Depends(get_db),
     user: User = Depends(get_company_user),
+    authorization_confirmed: Annotated[bool, Header(alias="X-Resume-Upload-Authorized")] = False,
 ):
     require_company_permission(user, "can_edit")
+    if resumes and not authorization_confirmed:
+        raise HTTPException(status_code=422, detail="Confirm that you are authorized to upload these resumes.")
     if len(job_description_text) > MAX_JOB_DESCRIPTION_CHARS:
         raise HTTPException(status_code=422, detail=f"Keep the job description under {MAX_JOB_DESCRIPTION_CHARS:,} characters.")
     criteria = parse_evaluation_criteria(evaluation_criteria)
@@ -1809,7 +1130,6 @@ async def create_screening(
     if len(screening_name) < 2:
         raise HTTPException(status_code=422, detail="Enter a screening name.")
 
-    uploaded_paths: list[Path] = []
     screening = Screening(
         id=str(uuid4()),
         name=screening_name,
@@ -1820,7 +1140,7 @@ async def create_screening(
         job_requirements=requirements or None,
     )
     screening.rubric = ScreeningRubric(criteria=criteria)
-    try:
+    with resume_upload_transaction(db) as uploaded_paths:
         if job_description_file is not None:
             filename, content = await read_upload(job_description_file, JOB_EXTENSIONS)
             extracted_text = extract_job_description(filename, content).strip()
@@ -1835,8 +1155,8 @@ async def create_screening(
                 screening.job_description_text = extracted_text
             storage_name = f"{uuid4().hex}{Path(filename).suffix.lower()}"
             file_path = UPLOAD_DIR / storage_name
-            file_path.write_bytes(content)
             uploaded_paths.append(file_path)
+            file_path.write_bytes(content)
             screening.job_description_filename = filename
             screening.job_description_content_type = job_description_file.content_type
             screening.job_description_storage_name = storage_name
@@ -1850,23 +1170,12 @@ async def create_screening(
                 resource_type="screening", resource_id=screening.id,
                 details={
                     "resume_count": len(screening.resumes),
+                    "upload_authorization_confirmed": bool(resumes) and authorization_confirmed,
                     "preferred_criteria_count": len(criteria),
                     "job_requirements_count": len(requirements),
                 },
             )
-        db.commit()
-        db.refresh(screening)
-        return screening_payload(screening, db)
-    except HTTPException:
-        db.rollback()
-        for file_path in uploaded_paths:
-            file_path.unlink(missing_ok=True)
-        raise
-    except Exception:
-        db.rollback()
-        for file_path in uploaded_paths:
-            file_path.unlink(missing_ok=True)
-        raise
+    return screening_payload(screening, db)
 
 
 @app.get("/api/screenings", tags=["screenings"])
@@ -2156,8 +1465,11 @@ async def upload_screening_resumes(
     resumes: list[UploadFile] = File(...),
     db: Session = Depends(get_db),
     user: User = Depends(get_company_user),
+    authorization_confirmed: Annotated[bool, Header(alias="X-Resume-Upload-Authorized")] = False,
 ):
     require_company_permission(user, "can_edit")
+    if not authorization_confirmed:
+        raise HTTPException(status_code=422, detail="Confirm that you are authorized to upload these resumes.")
     screening = db.scalar(
         select(Screening)
         .options(
@@ -2170,8 +1482,7 @@ async def upload_screening_resumes(
         raise HTTPException(status_code=404, detail="Screening not found.")
     require_active_screening(screening)
     previous_resume_ids = {resume.id for resume in screening.resumes}
-    uploaded_paths: list[Path] = []
-    try:
+    with resume_upload_transaction(db) as uploaded_paths:
         await store_resume_uploads(db, screening, resumes, uploaded_paths)
         uploaded_resume_ids = [
             resume.id for resume in screening.resumes if resume.id not in previous_resume_ids
@@ -2184,20 +1495,14 @@ async def upload_screening_resumes(
                 company=company,
                 action="resumes.uploaded",
                 resource_type="resume_batch",
-                details={"count": len(uploaded_resume_ids), "resume_ids": uploaded_resume_ids},
+                resource_id=screening.id,
+                details={
+                    "count": len(uploaded_resume_ids),
+                    "resume_ids": uploaded_resume_ids,
+                    "upload_authorization_confirmed": authorization_confirmed,
+                },
             )
-        db.commit()
-        return screening_payload(screening, db)
-    except HTTPException:
-        db.rollback()
-        for file_path in uploaded_paths:
-            file_path.unlink(missing_ok=True)
-        raise
-    except Exception:
-        db.rollback()
-        for file_path in uploaded_paths:
-            file_path.unlink(missing_ok=True)
-        raise
+    return screening_payload(screening, db)
 
 
 @app.get("/api/screenings/{screening_id}", tags=["screenings"])

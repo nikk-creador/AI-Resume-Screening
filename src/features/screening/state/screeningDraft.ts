@@ -23,7 +23,6 @@ type ScreeningDraftAction =
   | { type: 'hydrate'; screening: ScreeningState; pendingResumes: ResumeRow[] }
   | { type: 'initialize'; value: string | null }
   | { type: 'reset' }
-  | { type: 'screening-id'; value: string | null }
   | { type: 'resumes'; value: ResumeRow[] }
   | { type: 'job-file'; value: JobDescriptionFile | null }
   | { type: 'job-text'; value: string }
@@ -71,8 +70,6 @@ export function screeningDraftReducer(
         : { ...createScreeningDraft(action.value), initialized: true };
     case 'reset':
       return { ...createScreeningDraft(null), initialized: true };
-    case 'screening-id':
-      return { ...state, screeningId: action.value };
     case 'resumes':
       return { ...state, resumes: action.value };
     case 'job-file':

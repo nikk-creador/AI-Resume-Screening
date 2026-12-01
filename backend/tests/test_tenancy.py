@@ -1,7 +1,7 @@
 import hashlib
 from pathlib import Path
 import tempfile
-from urllib.parse import parse_qs, urlparse
+from datetime import datetime, timedelta, timezone
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
@@ -14,21 +14,12 @@ from backend.app.auth import hash_password
 from backend.app.database import Base, backfill_organization_schema, migrate_screening_schema
 from backend.app.main import (
     AcceptCompanyInvitationRequest,
-    CompanyCreateRequest,
-    InviteCompanyMemberRequest,
-    UpdateCompanyMemberRequest,
-    archive_company,
     accept_company_invitation,
-    create_company,
     download_resume,
     get_invitation,
-    invite_company_member,
     list_screenings,
-    update_company_member,
     update_screening,
     UpdateScreeningRequest,
-    resend_company_invitation,
-    restore_company,
 )
 from backend.app.models import (
     AuditLog,
@@ -113,7 +104,7 @@ class OrganizationTenancyTests(unittest.TestCase):
                 get_company_user(company_b.id, db, owner)
             self.assertEqual(error.exception.status_code, 404)
 
-    def test_view_only_member_cannot_edit_and_can_be_granted_download_access(self):
+    def test_view_only_member_cannot_edit(self):
         with Session(self.engine) as db:
             admin, company = self.create_user(db, "admin", "admin@example.com", "Admin User")
             reader = User(
@@ -134,15 +125,7 @@ class OrganizationTenancyTests(unittest.TestCase):
             ))
             db.commit()
 
-            scoped_admin = get_company_user(company.id, db, admin)
             scoped_reader = get_company_user(company.id, db, reader)
-            with self.assertRaises(HTTPException) as error:
-                update_company_member(
-                    company.id, reader.id,
-                    UpdateCompanyMemberRequest(can_download=True), db, scoped_reader,
-                )
-            self.assertEqual(error.exception.status_code, 403)
-
             with self.assertRaises(HTTPException) as denied:
                 update_screening(
                     "screening-edit-denied",
@@ -153,14 +136,6 @@ class OrganizationTenancyTests(unittest.TestCase):
                     scoped_reader,
                 )
             self.assertEqual(denied.exception.status_code, 403)
-
-            updated = update_company_member(
-                company.id, reader.id,
-                UpdateCompanyMemberRequest(can_download=True), db,
-                scoped_admin,
-            )
-            self.assertTrue(updated["permissions"]["download"])
-            self.assertFalse(updated["permissions"]["edit"])
 
     def test_resume_download_requires_capability_and_writes_audit_event(self):
         with Session(self.engine) as db:
@@ -207,21 +182,29 @@ class OrganizationTenancyTests(unittest.TestCase):
                 )
             ))
 
+    def create_pending_invitation(self, db, admin, company, email, *, can_edit=False):
+        token = uuid4().hex
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        db.add(CompanyInvitation(
+            id=str(uuid4()),
+            company_id=company.id,
+            email=email,
+            token_digest=digest,
+            token_hash=digest,
+            invited_by_id=admin.id,
+            invited_by=admin.id,
+            can_edit=can_edit,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+        ))
+        db.commit()
+        return token
+
     def test_invitation_creates_verified_account_and_is_single_use(self):
         with Session(self.engine) as db:
             admin, company = self.create_user(db, "inviter", "inviter@example.com", "Hiring Admin")
-            scoped_admin = get_company_user(company.id, db, admin)
-            with patch("backend.app.main.send_auth_email", return_value=False):
-                created = invite_company_member(
-                    company.id,
-                    InviteCompanyMemberRequest(
-                        email="new.member@example.com", can_view=True,
-                        can_edit=True, can_download=False,
-                    ),
-                    db,
-                    scoped_admin,
-                )
-            token = parse_qs(urlparse(created["action_url"]).query)["token"][0]
+            token = self.create_pending_invitation(
+                db, admin, company, "new.member@example.com", can_edit=True
+            )
             invite_details = get_invitation(token, db)
             self.assertEqual(invite_details["company_name"], company.name)
             self.assertTrue(invite_details["permissions"]["edit"])
@@ -255,31 +238,6 @@ class OrganizationTenancyTests(unittest.TestCase):
                 )
             self.assertEqual(error.exception.status_code, 400)
 
-    def test_resend_rotates_invitation_token_and_expiry(self):
-        with Session(self.engine) as db:
-            admin, company = self.create_user(db, "resend-admin", "resend@example.com", "Resend Admin")
-            scoped_admin = get_company_user(company.id, db, admin)
-            with patch("backend.app.main.send_auth_email", return_value=False):
-                created = invite_company_member(
-                    company.id,
-                    InviteCompanyMemberRequest(email="new@example.com"),
-                    db,
-                    scoped_admin,
-                )
-                first_token = parse_qs(urlparse(created["action_url"]).query)["token"][0]
-                resent = resend_company_invitation(
-                    company.id,
-                    created["invitation"]["id"],
-                    db,
-                    scoped_admin,
-                )
-            second_token = parse_qs(urlparse(resent["action_url"]).query)["token"][0]
-            self.assertNotEqual(first_token, second_token)
-            self.assertGreater(resent["invitation"]["expires_at"], created["invitation"]["expires_at"])
-            with self.assertRaises(HTTPException):
-                get_invitation(first_token, db)
-            self.assertEqual(get_invitation(second_token, db)["email"], "new@example.com")
-
     def test_signed_in_oauth_member_accepts_without_password_change(self):
         with Session(self.engine) as db:
             admin, company = self.create_user(db, "oauth-inviter", "oauth-inviter@example.com", "Inviter")
@@ -292,15 +250,7 @@ class OrganizationTenancyTests(unittest.TestCase):
             )
             db.add(oauth_user)
             db.flush()
-            scoped_admin = get_company_user(company.id, db, admin)
-            with patch("backend.app.main.send_auth_email", return_value=False):
-                created = invite_company_member(
-                    company.id,
-                    InviteCompanyMemberRequest(email=oauth_user.email),
-                    db,
-                    scoped_admin,
-                )
-            token = parse_qs(urlparse(created["action_url"]).query)["token"][0]
+            token = self.create_pending_invitation(db, admin, company, oauth_user.email)
             accepted = accept_company_invitation(
                 AcceptCompanyInvitationRequest(token=token),
                 Response(),
@@ -313,54 +263,6 @@ class OrganizationTenancyTests(unittest.TestCase):
                     CompanyMembership.company_id == company.id,
                     CompanyMembership.user_id == oauth_user.id,
                     CompanyMembership.is_active.is_(True),
-                )
-            ))
-
-    def test_archive_blocks_parent_with_active_children_and_restore_reopens_access(self):
-        with Session(self.engine) as db:
-            admin, parent = self.create_user(db, "archive-admin", "archive@example.com", "Archive Admin")
-            child = create_company(
-                parent.organization_id,
-                CompanyCreateRequest(name="Child company", parent_company_id=parent.id),
-                db,
-                admin,
-            )
-            sibling = create_company(
-                parent.organization_id,
-                CompanyCreateRequest(name="Sibling company"),
-                db,
-                admin,
-            )
-            with self.assertRaises(HTTPException) as blocked:
-                archive_company(parent.id, db, admin)
-            self.assertEqual(blocked.exception.status_code, 409)
-
-            archive_company(child["id"], db, admin)
-            archive_company(parent.id, db, admin)
-            with self.assertRaises(HTTPException) as denied:
-                get_company_user(parent.id, db, admin)
-            self.assertEqual(denied.exception.status_code, 404)
-            restore_company(parent.id, db, admin)
-            self.assertEqual(get_company_user(parent.id, db, admin).active_company_id, parent.id)
-            self.assertIsNotNone(db.get(Company, sibling["id"]))
-
-    def test_organization_admin_can_create_nested_company(self):
-        with Session(self.engine) as db:
-            admin, parent = self.create_user(db, "org-admin", "org-admin@example.com", "Org Admin")
-            result = create_company(
-                parent.organization_id,
-                CompanyCreateRequest(name="New subsidiary", parent_company_id=parent.id),
-                db,
-                admin,
-            )
-            created = db.get(Company, result["id"])
-            self.assertEqual(created.parent_company_id, parent.id)
-            self.assertEqual(created.organization_id, parent.organization_id)
-            self.assertIsNotNone(db.scalar(
-                select(CompanyMembership).where(
-                    CompanyMembership.company_id == created.id,
-                    CompanyMembership.user_id == admin.id,
-                    CompanyMembership.can_manage_members.is_(True),
                 )
             ))
 

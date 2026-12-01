@@ -152,30 +152,38 @@ def authenticate_user(db: Session, email: str, password: str) -> User | None:
     return user
 
 
+def _load_session_user(session_token: str | None, db: Session) -> User | None:
+    if not session_token:
+        return None
+    try:
+        claims = jwt.decode(
+            session_token,
+            AUTH_SECRET_KEY,
+            algorithms=["HS256"],
+            options={"require": ["sub", "sv", "iat", "exp"]},
+        )
+    except jwt.InvalidTokenError:
+        return None
+    user_id = claims["sub"]
+    if "purpose" in claims or not isinstance(user_id, str) or type(claims["sv"]) is not int:
+        return None
+
+    user = db.get(User, user_id)
+    if user is None or not user.is_active or claims["sv"] != user.session_version:
+        return None
+    return user
+
+
 def get_current_user(
     session_token: str | None = Cookie(default=None, alias=SESSION_COOKIE),
     db: Session = Depends(get_db),
 ) -> User:
-    unauthorized = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Your session has expired. Sign in again.",
-    )
-    if not session_token:
-        raise unauthorized
-    try:
-        payload = jwt.decode(session_token, AUTH_SECRET_KEY, algorithms=["HS256"])
-        user_id = payload.get("sub")
-        if not isinstance(user_id, str):
-            raise unauthorized
-    except jwt.InvalidTokenError as error:
-        raise unauthorized from error
-    user = db.get(User, user_id)
-    if (
-        user is None
-        or not user.is_active
-        or payload.get("sv", 0) != user.session_version
-    ):
-        raise unauthorized
+    user = _load_session_user(session_token, db)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Your session has expired. Sign in again.",
+        )
     return user
 
 
@@ -183,23 +191,7 @@ def get_optional_current_user(
     session_token: str | None = Cookie(default=None, alias=SESSION_COOKIE),
     db: Session = Depends(get_db),
 ) -> User | None:
-    if not session_token:
-        return None
-    try:
-        payload = jwt.decode(session_token, AUTH_SECRET_KEY, algorithms=["HS256"])
-    except jwt.InvalidTokenError:
-        return None
-    user_id = payload.get("sub")
-    if not isinstance(user_id, str):
-        return None
-    user = db.get(User, user_id)
-    return (
-        user
-        if user is not None
-        and user.is_active
-        and payload.get("sv", 0) == user.session_version
-        else None
-    )
+    return _load_session_user(session_token, db)
 
 
 def seed_demo_user(db: Session) -> None:

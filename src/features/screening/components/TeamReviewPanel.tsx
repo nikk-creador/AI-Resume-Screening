@@ -54,12 +54,20 @@ export default function TeamReviewPanel({
   resumes,
 }: TeamReviewPanelProps) {
   const storedResumes = useMemo(() => resumes.filter((resume) => resume.id), [resumes]);
-  const [selectedResumeId, setSelectedResumeId] = useState<string | undefined>(
-    storedResumes[0]?.id ?? undefined,
-  );
-  const [assignedReviewerIds, setAssignedReviewerIds] = useState<string[]>([]);
-  const [reviewScore, setReviewScore] = useState<number | null>(null);
-  const [reviewNote, setReviewNote] = useState('');
+  const [preferredResumeId, setPreferredResumeId] = useState<string>();
+  const selectedResumeId =
+    storedResumes.find((resume) => resume.id === preferredResumeId)?.id ??
+    storedResumes[0]?.id ??
+    undefined;
+  const [assignmentDraft, setAssignmentDraft] = useState<{
+    resumeId: string;
+    reviewerIds: string[];
+  }>();
+  const [reviewDraft, setReviewDraft] = useState<{
+    resumeId: string;
+    score: number | null;
+    note: string;
+  }>();
   const [messageApi, contextHolder] = message.useMessage();
   const queryClient = useQueryClient();
   const reviewsQuery = useQuery({
@@ -93,45 +101,40 @@ export default function TeamReviewPanel({
     [teamReview],
   );
   const ownReview = teamReview?.reviews.find((item) => item.reviewer_id === currentUserId);
+  const assignedReviewerIds =
+    assignmentDraft && assignmentDraft.resumeId === selectedResumeId
+      ? assignmentDraft.reviewerIds
+      : activeAssignments.map((assignment) => assignment.reviewer_id);
+  const currentDraft = reviewDraft?.resumeId === selectedResumeId ? reviewDraft : undefined;
+  const reviewScore = currentDraft ? currentDraft.score : (ownReview?.score ?? null);
+  const reviewNote = currentDraft?.note ?? ownReview?.note ?? '';
   const isAssigned = activeAssignments.some((item) => item.reviewer_id === currentUserId);
   const invalidateTeamReviews = () =>
     queryClient.invalidateQueries({ queryKey: queryKeys.teamReviews(screeningId ?? '') });
   const assignmentsMutation = useMutation({
-    mutationFn: () =>
-      selectedResumeId
-        ? updateCandidateAssignments(selectedResumeId, assignedReviewerIds)
-        : Promise.reject(new Error('Choose a candidate first.')),
-    onSuccess: async () => {
+    mutationFn: (draft: NonNullable<typeof assignmentDraft>) =>
+      updateCandidateAssignments(draft.resumeId, draft.reviewerIds),
+    onSuccess: async (_, submittedDraft) => {
       await invalidateTeamReviews();
+      setAssignmentDraft((current) => (current === submittedDraft ? undefined : current));
       messageApi.success('Candidate reviewers updated.');
     },
     onError: (error: unknown) =>
       messageApi.error(getErrorMessage(error, 'Could not update candidate reviewers.')),
   });
   const reviewMutation = useMutation({
-    mutationFn: () =>
-      selectedResumeId && reviewScore !== null
-        ? saveCandidateTeamReview(selectedResumeId, reviewScore, reviewNote.trim())
-        : Promise.reject(new Error('Enter a score and review note.')),
-    onSuccess: async () => {
+    mutationFn: (draft: NonNullable<typeof reviewDraft>) =>
+      draft.score === null
+        ? Promise.reject(new Error('Enter a score and review note.'))
+        : saveCandidateTeamReview(draft.resumeId, draft.score, draft.note.trim()),
+    onSuccess: async (_, submittedDraft) => {
       await invalidateTeamReviews();
+      setReviewDraft((current) => (current === submittedDraft ? undefined : current));
       messageApi.success('Your independent review was saved.');
     },
     onError: (error: unknown) =>
       messageApi.error(getErrorMessage(error, 'Could not save your review.')),
   });
-
-  useEffect(() => {
-    if (storedResumes.length && !storedResumes.some((resume) => resume.id === selectedResumeId)) {
-      setSelectedResumeId(storedResumes[0].id ?? undefined);
-    }
-  }, [selectedResumeId, storedResumes]);
-
-  useEffect(() => {
-    setAssignedReviewerIds(activeAssignments.map((assignment) => assignment.reviewer_id));
-    setReviewScore(ownReview?.score ?? null);
-    setReviewNote(ownReview?.note ?? '');
-  }, [activeAssignments, ownReview, selectedResumeId]);
 
   return (
     <Modal
@@ -168,7 +171,7 @@ export default function TeamReviewPanel({
               value: resume.id!,
               label: `${displayName(resume.name)} · ${resume.evaluation?.status ?? 'not evaluated'}`,
             }))}
-            onChange={setSelectedResumeId}
+            onChange={setPreferredResumeId}
             style={{ width: '100%' }}
           />
         </div>
@@ -210,14 +213,24 @@ export default function TeamReviewPanel({
                   label: reviewer.full_name,
                 }))}
                 placeholder="Select company reviewers"
-                onChange={setAssignedReviewerIds}
+                onChange={(reviewerIds) => {
+                  if (selectedResumeId)
+                    setAssignmentDraft({ resumeId: selectedResumeId, reviewerIds });
+                }}
                 style={{ width: '100%' }}
               />
               <Button
                 type="primary"
                 disabled={!selectedResumeId || reviewersQuery.isLoading}
                 loading={assignmentsMutation.isPending}
-                onClick={() => assignmentsMutation.mutate()}
+                onClick={() => {
+                  if (selectedResumeId)
+                    assignmentsMutation.mutate(
+                      assignmentDraft?.resumeId === selectedResumeId
+                        ? assignmentDraft
+                        : { resumeId: selectedResumeId, reviewerIds: assignedReviewerIds },
+                    );
+                }}
               >
                 Save assignments
               </Button>
@@ -280,9 +293,11 @@ export default function TeamReviewPanel({
                 min={0}
                 max={100}
                 value={reviewScore}
-                onChange={(value) => setReviewScore(value)}
-                addonAfter="/ 100"
-                aria-label="Independent review score"
+                onChange={(score) => {
+                  if (selectedResumeId)
+                    setReviewDraft({ resumeId: selectedResumeId, score, note: reviewNote });
+                }}
+                aria-label="Independent review score out of 100"
                 style={{ width: 170 }}
               />
               <Input.TextArea
@@ -290,13 +305,29 @@ export default function TeamReviewPanel({
                 maxLength={2000}
                 value={reviewNote}
                 placeholder="Your independent assessment and supporting reasons"
-                onChange={(event) => setReviewNote(event.target.value)}
+                onChange={(event) => {
+                  if (selectedResumeId)
+                    setReviewDraft({
+                      resumeId: selectedResumeId,
+                      score: reviewScore,
+                      note: event.target.value,
+                    });
+                }}
               />
               <Button
                 type="primary"
                 disabled={reviewScore === null || reviewNote.trim().length < 3}
                 loading={reviewMutation.isPending}
-                onClick={() => reviewMutation.mutate()}
+                onClick={() => {
+                  if (selectedResumeId)
+                    reviewMutation.mutate(
+                      currentDraft ?? {
+                        resumeId: selectedResumeId,
+                        score: reviewScore,
+                        note: reviewNote,
+                      },
+                    );
+                }}
               >
                 Save my review
               </Button>

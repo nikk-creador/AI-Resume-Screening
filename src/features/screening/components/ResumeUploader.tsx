@@ -1,9 +1,11 @@
 import type { UploadProps } from 'antd';
 import { Card, Tag, Typography, Upload } from 'antd';
+import { Link } from 'react-router-dom';
 
-import { InboxOutlined } from '@ant-design/icons';
+import { InboxOutlined, UploadOutlined } from '@ant-design/icons';
 
 import { MAX_FILE_SIZE_BYTES, RESUME_EXTENSIONS } from '../../../constants/screening';
+import { routes } from '../../../routes/paths';
 import { formatFileSize } from '../../../utils/screeningValidation';
 
 const { Dragger } = Upload;
@@ -22,7 +24,9 @@ export default function ResumeUploader({ disabled, onBeforeUpload, resumes }: Re
   return (
     <Card className="section-card intake-card" variant="borderless">
       <div className="section-heading">
-        <div className="section-number">01</div>
+        <span className="intake-icon" aria-hidden="true">
+          <UploadOutlined />
+        </span>
         <div className="upload-heading-copy">
           <Title level={4}>Upload resumes</Title>
           <Text type="secondary">
@@ -52,10 +56,31 @@ export default function ResumeUploader({ disabled, onBeforeUpload, resumes }: Re
         </Text>
       </Dragger>
 
+      {visibleResumes.length > 0 && (
+        <ul className="resume-uploaded-list" aria-label="Added resume files">
+          {visibleResumes.map((resume) => (
+            <li className="resume-uploaded-list-item" key={resume.key}>
+              <Text ellipsis={{ tooltip: resume.name }}>{resume.name}</Text>
+              <Text type="secondary">{formatFileSize(resume.size)}</Text>
+            </li>
+          ))}
+          {remainingResumeCount > 0 && (
+            <li>
+              <Text type="secondary">{remainingResumeCount} more files</Text>
+            </li>
+          )}
+        </ul>
+      )}
+
       <div className="privacy-note">
-        <span className="privacy-dot" /> Files are sent to the workspace when you save this
-        screening. Each file shows its parsing and evaluation status and can be retried on its own
-        if it fails.
+        <span className="privacy-dot" aria-hidden="true" />
+        <span>
+          Files are sent to the workspace when you save this screening. Only submit files your
+          organization is authorized to use for this role.{' '}
+          <Link to={routes.privacy} target="_blank" rel="noopener noreferrer">
+            Privacy notice
+          </Link>
+        </span>
       </div>
     </Card>
   );

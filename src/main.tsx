@@ -1,9 +1,8 @@
 import React from 'react';
-import { ConfigProvider } from 'antd';
+import { App as AntApp, ConfigProvider } from 'antd';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 
-import { GoogleOAuthProvider } from '@react-oauth/google';
 import { QueryClientProvider } from '@tanstack/react-query';
 
 import { queryClient } from './lib/queryClient';
@@ -24,28 +23,27 @@ if (!rootElement) throw new Error('Root element not found.');
 
 ReactDOM.createRoot(rootElement).render(
   <React.StrictMode>
-    <GoogleOAuthProvider
-      clientId={
-        import.meta.env.VITE_GOOGLE_CLIENT_ID ||
-        '443288765564-ileiomf2qvgvl8t0renuqbtnsjuhnvdf.apps.googleusercontent.com'
-      }
-    >
-      <QueryClientProvider client={queryClient}>
-        <BrowserRouter>
-          <ConfigProvider
-            theme={{
-              token: {
-                colorPrimary: COLORS.primary,
-                borderRadius: 8,
-                fontFamily:
-                  'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
-              },
-            }}
-          >
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <ConfigProvider
+          theme={{
+            token: {
+              colorPrimary: COLORS.primary,
+              colorText: COLORS.text,
+              colorTextSecondary: COLORS.textMuted,
+              colorBorder: COLORS.inputBorder,
+              borderRadius: 10,
+              controlHeight: 38,
+              fontFamily:
+                "'DM Sans Variable', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif",
+            },
+          }}
+        >
+          <AntApp>
             <App />
-          </ConfigProvider>
-        </BrowserRouter>
-      </QueryClientProvider>
-    </GoogleOAuthProvider>
+          </AntApp>
+        </ConfigProvider>
+      </BrowserRouter>
+    </QueryClientProvider>
   </React.StrictMode>,
 );

@@ -1,5 +1,8 @@
+import type { QueryClient } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { SCREENING_STORAGE_KEY } from '../constants/screening';
+import { setActiveCompanyId } from '../services/api/client';
 import { queryKeys } from '../services/api/queryKeys';
 import {
   completeEmailVerification,
@@ -14,12 +17,23 @@ import {
 
 const currentUserKey = queryKeys.auth.currentUser;
 
+export async function clearSession(queryClient: QueryClient): Promise<void> {
+  await queryClient.cancelQueries({ queryKey: currentUserKey, exact: true });
+  setActiveCompanyId(null);
+  window.localStorage.removeItem(SCREENING_STORAGE_KEY);
+  queryClient.setQueryData(currentUserKey, null);
+  queryClient.removeQueries({
+    predicate: (query) => query.queryKey[0] !== currentUserKey[0],
+  });
+}
+
 export function useCurrentUser() {
   return useQuery({
     queryKey: currentUserKey,
-    queryFn: loadCurrentUser,
+    queryFn: ({ signal }) => loadCurrentUser(signal),
     retry: false,
     staleTime: 5 * 60_000,
+    refetchOnWindowFocus: true,
   });
 }
 
@@ -44,12 +58,7 @@ export function useSignOut() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: signOut,
-    onSuccess: () => {
-      queryClient.setQueryData(currentUserKey, null);
-      queryClient.removeQueries({ queryKey: queryKeys.screenings.root });
-      queryClient.removeQueries({ queryKey: queryKeys.organization.root });
-      queryClient.removeQueries({ queryKey: queryKeys.invitations.root });
-    },
+    onSuccess: () => clearSession(queryClient),
   });
 }
 

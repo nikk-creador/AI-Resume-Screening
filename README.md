@@ -92,11 +92,18 @@ npm install
 
 ### Backend
 
-From the project root:
+On Windows, from the project root:
 
 ```powershell
 python -m venv backend\.venv
 backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+```
+
+On macOS or Linux, use Python 3.11 from the project root:
+
+```sh
+python3.11 -m venv backend/.venv
+backend/.venv/bin/python -m pip install -r backend/requirements.txt
 ```
 
 ## Run
@@ -115,9 +122,11 @@ http://127.0.0.1:5173
 
 ### Start the backend
 
-```powershell
+```sh
 npm run backend
 ```
+
+On macOS and Linux, start your PostgreSQL service first if `DATABASE_URL` points to PostgreSQL. For a Homebrew PostgreSQL 15 installation, use `brew services start postgresql@15`.
 
 The API starts the resume evaluation worker in its own background thread by default (`RUN_EVALUATION_WORKER=true`). To run it as a separate process, set `RUN_EVALUATION_WORKER=false`, start the backend, then run this in another terminal:
 
@@ -138,6 +147,15 @@ http://127.0.0.1:8000/docs
 - Demo account seeding is disabled by default. Register through the app, or enable local demo seeding with `SEED_DEMO_USER=true` and a `DEMO_USER_PASSWORD` in `.env`.
 - The backend is a minimal screening API for the project flow.
 - No external AI key is required for the default setup.
+
+## Before using real applicant data
+
+- Set `VITE_PRIVACY_CONTACT_EMAIL` for the production frontend. Review the public `/privacy` notice against your actual hosting, AI provider, email provider, backups, and data retention practices.
+- Include a notice in your application process that explains AI-assisted screening, who receives the information, and how long it is retained. If Ontario’s public job posting rules apply, disclose AI use in the job posting itself. See the [Ontario job posting requirements](https://www.ontario.ca/document/your-guide-employment-standards-act-0/requirements-related-publicly-advertised-job).
+- Decide and document how long the hiring organization keeps résumés and evaluations. Assign someone to handle access, correction, and deletion requests and remove expired files, results, exports, and backups according to that schedule. The workspace’s delete actions cover workspace records and stored files. The retention worker only runs enabled database policies.
+- Review the configured AI provider before sending candidate data and check its restrictions on retention, location, and reuse. Keep development and public demos on synthetic data.
+- For an applicant-facing notice, start with language such as “We use AI-assisted screening to compare your résumé with this role’s requirements. Our hiring team reviews the results.” Add your actual recipients, retention period, and privacy contact before publishing it.
+- API clients uploading résumés must obtain the uploader’s confirmation and submit `X-Resume-Upload-Authorized: true` with the file request. RecruitAI records that confirmation in the upload audit event.
 
 ## Useful commands
 

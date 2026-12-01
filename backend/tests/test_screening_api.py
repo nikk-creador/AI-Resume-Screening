@@ -10,7 +10,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from docx import Document
 from fastapi import HTTPException
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from starlette.datastructures import UploadFile
 
@@ -151,10 +151,18 @@ class ScreeningApiTests(unittest.TestCase):
             content = BytesIO()
             document.save(content)
             upload = UploadFile(filename="candidate.docx", file=BytesIO(content.getvalue()))
+            with self.assertRaises(HTTPException) as missing_confirmation:
+                asyncio.run(upload_screening_resumes(
+                    screening_id=created["id"], resumes=[upload], db=session, user=self.user,
+                ))
+            self.assertEqual(missing_confirmation.exception.status_code, 422)
+            self.assertEqual(list(self.storage_dir.iterdir()), [])
+
             saved = asyncio.run(
                 upload_screening_resumes(
                     screening_id=created["id"],
                     resumes=[upload],
+                    authorization_confirmed=True,
                     db=session,
                     user=self.user,
                 )
@@ -211,6 +219,7 @@ class ScreeningApiTests(unittest.TestCase):
                 upload_screening_resumes(
                     screening_id=created["id"],
                     resumes=[upload],
+                    authorization_confirmed=True,
                     db=session,
                     user=self.user,
                 )
@@ -220,6 +229,36 @@ class ScreeningApiTests(unittest.TestCase):
         self.assertEqual(len(filenames), 12)
         self.assertIn("resume.pdf", filenames)
         self.assertEqual(len(list(self.storage_dir.iterdir())), 12)
+
+    def test_committed_resume_survives_response_failure(self):
+        document = Document()
+        document.add_paragraph("Synthetic Python developer resume.")
+        content = BytesIO()
+        document.save(content)
+
+        with Session(self.engine) as session, patch(
+            "backend.app.main.UPLOAD_DIR", self.storage_dir
+        ):
+            session.add(Screening(
+                id="committed-upload",
+                owner_id=self.user.id,
+                job_description_text="Job description",
+            ))
+            session.commit()
+            with patch("backend.app.main.screening_payload", side_effect=RuntimeError("Response failed")):
+                with self.assertRaisesRegex(RuntimeError, "Response failed"):
+                    asyncio.run(upload_screening_resumes(
+                        screening_id="committed-upload",
+                        resumes=[UploadFile(filename="candidate.docx", file=BytesIO(content.getvalue()))],
+                        db=session,
+                        user=self.user,
+                        authorization_confirmed=True,
+                    ))
+
+        with Session(self.engine) as session:
+            resume = session.scalar(select(Resume).where(Resume.screening_id == "committed-upload"))
+            self.assertIsNotNone(resume)
+            self.assertEqual((self.storage_dir / resume.storage_name).read_bytes(), content.getvalue())
 
     def test_screening_can_be_created_without_optional_criteria(self):
         job_description = (

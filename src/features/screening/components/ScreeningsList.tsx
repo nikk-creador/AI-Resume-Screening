@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
+  Alert,
   Button,
   Empty,
   Input,
@@ -13,7 +14,7 @@ import {
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 
-import { CopyOutlined, DeleteOutlined, EditOutlined } from '@ant-design/icons';
+import { CopyOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { queryKeys } from '../../../services/api/queryKeys';
@@ -61,9 +62,6 @@ export default function ScreeningsList({
   const { duplicateMutation, updateMutation, deleteMutation } = useScreeningMutations();
   const items = data?.screenings ?? [];
   const total = data?.total ?? 0;
-  useEffect(() => {
-    if (listError) messageApi.error(getErrorMessage(listError, 'Could not load screenings.'));
-  }, [listError, messageApi]);
 
   const openEditor = async (screeningId: string) => {
     setLoadingEditId(screeningId);
@@ -260,55 +258,73 @@ export default function ScreeningsList({
     },
   ];
 
+  const clearSearch = () => {
+    setSearchInput('');
+    setSearch('');
+    setPage(1);
+  };
+
   return (
     <section className="screenings-list">
       {contextHolder}
       <div className="screenings-list-heading">
         <div>
-          <Text className="eyebrow">SCREENING HISTORY</Text>
-          <Title level={3}>All screenings</Title>
+          <Title level={1}>Screenings</Title>
           <Text type="secondary">
-            Reopen a screening to review its candidate rankings and evidence.
+            Track screening progress and open a role to review candidates.
           </Text>
         </div>
         {canEdit && (
-          <Button type="primary" onClick={onNewScreening}>
+          <Button type="primary" icon={<PlusOutlined />} onClick={onNewScreening}>
             New screening
           </Button>
         )}
       </div>
 
-      {listError && (
-        <Button type="link" onClick={() => void refetchScreenings()}>
-          Retry loading screenings
-        </Button>
-      )}
-
-      <div className="screenings-list-toolbar">
-        <Text strong>
-          {total} {total === 1 ? 'screening' : 'screenings'}
-        </Text>
-        <Input.Search
-          className="screenings-search"
-          placeholder="Search screening names"
-          allowClear
-          value={searchInput}
-          onChange={(event) => {
-            const { value } = event.target;
-            setSearchInput(value);
-            if (!value.trim()) {
-              setPage(1);
-              setSearch('');
-            }
-          }}
-          onSearch={(value) => {
-            setPage(1);
-            setSearch(value);
-          }}
-        />
-      </div>
-
       <div className="screenings-list-content">
+        {listError && (
+          <Alert
+            className="screenings-load-error"
+            type="error"
+            showIcon
+            title={getErrorMessage(listError, 'Could not load screenings.')}
+            action={
+              <Button type="link" loading={loading} onClick={() => void refetchScreenings()}>
+                Retry
+              </Button>
+            }
+          />
+        )}
+
+        <div className="screenings-list-toolbar">
+          <Text strong role="status">
+            {loading && search
+              ? 'Searching screenings…'
+              : data
+                ? `${total} ${total === 1 ? 'screening' : 'screenings'}`
+                : 'Screening history'}
+          </Text>
+          <div className="screenings-search-controls">
+            <Input.Search
+              className="screenings-search"
+              aria-label="Search screening names"
+              placeholder="Search screening names"
+              allowClear
+              value={searchInput}
+              onChange={(event) => {
+                const { value } = event.target;
+                setSearchInput(value);
+                if (!value.trim()) clearSearch();
+              }}
+              onSearch={(value) => {
+                setPage(1);
+                setSearch(value);
+              }}
+            />
+            {search && <Button onClick={clearSearch}>Clear search</Button>}
+          </div>
+        </div>
+
         <Table
           className="screenings-table"
           rowKey="id"
@@ -320,7 +336,10 @@ export default function ScreeningsList({
             tabIndex: 0,
             onClick: () => onOpen(screening.id),
             onKeyDown: (event) => {
-              if (event.key === 'Enter' || event.key === ' ') {
+              if (
+                event.target === event.currentTarget &&
+                (event.key === 'Enter' || event.key === ' ')
+              ) {
                 event.preventDefault();
                 onOpen(screening.id);
               }
@@ -339,15 +358,21 @@ export default function ScreeningsList({
             emptyText: (
               <Empty
                 image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={search ? 'No screenings match this search.' : 'No screenings yet'}
+                description={
+                  listError
+                    ? 'Screening history is unavailable.'
+                    : search
+                      ? 'No screenings match this search.'
+                      : 'No screenings yet'
+                }
               >
-                {!search && canEdit && (
+                {!listError && !search && canEdit && (
                   <Button onClick={onNewScreening}>Create your first screening</Button>
                 )}
               </Empty>
             ),
           }}
-          scroll={{ x: 850, y: '100%' }}
+          scroll={{ x: 850 }}
         />
       </div>
       <Modal

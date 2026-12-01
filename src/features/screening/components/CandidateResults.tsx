@@ -65,6 +65,16 @@ const relevanceOptions = [
   { value: 3, label: '3 · Strong' },
 ];
 
+function quoteCsvCell(value: string | number): string {
+  const text = String(value);
+  const safeText =
+    typeof value === 'string' &&
+    (/^[=+\-@＝＋－＠]/u.test(value.trimStart()) || /^[\t\r\n]/u.test(value))
+      ? `'${text}`
+      : text;
+  return `"${safeText.replace(/"/g, '""')}"`;
+}
+
 function getKeyedEvidence(criterionId: string, evidence: string[]) {
   const occurrences = new Map<string, number>();
   return evidence.map((quote) => {
@@ -388,7 +398,7 @@ export default function CandidateResults({
         ];
       });
     const csv = [headers, ...records]
-      .map((record) => record.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(','))
+      .map((record) => record.map(quoteCsvCell).join(','))
       .join('\r\n');
     const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -765,6 +775,8 @@ export default function CandidateResults({
     },
   ];
 
+  const hasPendingFiles = resumes.some((resume) => resume.id === null && resume.file);
+
   return (
     <section className="section-card results-card">
       {contextHolder}
@@ -828,20 +840,18 @@ export default function CandidateResults({
               </Button>
             </Popconfirm>
           )}
-          {canEdit && (
+          {canEdit && (!isSaved || hasPendingFiles) && (
             <Button
               type="primary"
               className="screen-button"
               loading={isSaving}
-              disabled={!canSave || isSaving || isSaved}
+              disabled={!canSave || isSaving}
               onClick={onSave}
             >
               {isSaving
                 ? 'Uploading resumes…'
                 : isSaved
-                  ? resumes.some((resume) => resume.id === null && resume.file)
-                    ? 'Upload remaining resumes'
-                    : 'Screening saved'
+                  ? 'Upload remaining resumes'
                   : 'Start screening'}
             </Button>
           )}

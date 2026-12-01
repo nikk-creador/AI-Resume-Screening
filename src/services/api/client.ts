@@ -14,10 +14,6 @@ export function setActiveCompanyId(companyId: string | null): void {
   else window.localStorage.removeItem(ACTIVE_COMPANY_STORAGE_KEY);
 }
 
-interface ApiErrorPayload {
-  detail?: unknown;
-}
-
 interface RequestConfig {
   timeoutMs?: number;
   notifyUnauthorized?: boolean;
@@ -33,7 +29,8 @@ export class ApiError extends Error {
   }
 }
 
-function getApiErrorDetail(payload: ApiErrorPayload): string | undefined {
+function getApiErrorDetail(payload: unknown): string | undefined {
+  if (!payload || typeof payload !== 'object' || !('detail' in payload)) return undefined;
   if (Array.isArray(payload.detail)) {
     return payload.detail
       .map((item: unknown) => {
@@ -48,14 +45,56 @@ function getApiErrorDetail(payload: ApiErrorPayload): string | undefined {
   return typeof payload.detail === 'string' ? payload.detail : undefined;
 }
 
-function createRequestHeaders(options: RequestInit): Headers {
+async function request(
+  path: string,
+  options: RequestInit,
+  config: RequestConfig,
+): Promise<Response> {
   const headers = new Headers(options.headers);
-  if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
+  if (typeof options.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  const activeCompanyId = getActiveCompanyId();
-  if (activeCompanyId) headers.set('X-Company-Id', activeCompanyId);
-  return headers;
+  const companyId = headers.get('X-Company-Id') ?? getActiveCompanyId();
+  if (companyId) headers.set('X-Company-Id', companyId);
+
+  const timeout = config.timeoutMs ? AbortSignal.timeout(config.timeoutMs) : undefined;
+  const signal =
+    options.signal && timeout
+      ? AbortSignal.any([options.signal, timeout])
+      : (options.signal ?? timeout);
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      signal,
+      credentials: 'include',
+      headers,
+    });
+  } catch (error) {
+    if (options.signal?.aborted) throw error;
+    if (timeout?.aborted) throw new ApiError('The request timed out. Try again.', 0);
+    throw new ApiError("Can't reach the backend. Check that the API is running and try again.", 0);
+  }
+
+  if (response.ok) return response;
+
+  const data: unknown = await response.json().catch(() => null);
+  const detail = getApiErrorDetail(data);
+  if (response.status === 401 && config.notifyUnauthorized !== false) {
+    window.dispatchEvent(new Event('recruitai:unauthorized'));
+  }
+  if (response.status === 404 && detail === 'Company not found.') {
+    window.dispatchEvent(new CustomEvent('recruitai:company-access-denied', { detail: companyId }));
+  }
+  if (
+    response.status === 403 &&
+    detail === "You do not have permission to view this company's data."
+  ) {
+    window.dispatchEvent(
+      new CustomEvent('recruitai:company-view-access-denied', { detail: companyId }),
+    );
+  }
+  throw new ApiError(detail || `Request failed (${response.status}). Try again.`, response.status);
 }
 
 export async function apiRequest<T>(
@@ -63,89 +102,22 @@ export async function apiRequest<T>(
   options: RequestInit = {},
   config: RequestConfig = {},
 ): Promise<T> {
-  let response: Response;
-  const headers = createRequestHeaders(options);
-
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      ...options,
-      ...(config.timeoutMs && !options.signal
-        ? { signal: AbortSignal.timeout(config.timeoutMs) }
-        : {}),
-      credentials: 'include',
-      headers,
-    });
-  } catch {
-    throw new ApiError("Can't reach the backend. Check that the API is running and try again.", 0);
-  }
-
+  const response = await request(path, options, config);
   if (response.status === 204) return null as T;
-  const data: unknown = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    if (response.status === 401 && config.notifyUnauthorized !== false) {
-      window.dispatchEvent(new Event('recruitai:unauthorized'));
-    }
-    const detail = getApiErrorDetail(data as ApiErrorPayload);
-    if (response.status === 404 && detail === 'Company not found.') {
-      window.dispatchEvent(
-        new CustomEvent('recruitai:company-access-denied', { detail: getActiveCompanyId() }),
-      );
-    }
-    if (
-      response.status === 403 &&
-      detail === "You do not have permission to view this company's data."
-    ) {
-      window.dispatchEvent(
-        new CustomEvent('recruitai:company-view-access-denied', { detail: getActiveCompanyId() }),
-      );
-    }
-    throw new ApiError(
-      detail || `Request failed (${response.status}). Try again.`,
-      response.status,
-    );
+  try {
+    return (await response.json()) as T;
+  } catch (error) {
+    if (options.signal?.aborted) throw error;
+    throw new ApiError('The API returned an unreadable response. Try again.', response.status);
   }
-
-  return data as T;
 }
 
 export async function downloadApiFile(path: string, filename: string): Promise<void> {
-  let response: Response;
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      credentials: 'include',
-      headers: createRequestHeaders({}),
-    });
-  } catch {
-    throw new ApiError("Can't reach the backend. Check that the API is running and try again.", 0);
-  }
-  if (!response.ok) {
-    if (response.status === 401) {
-      window.dispatchEvent(new Event('recruitai:unauthorized'));
-    }
-    const data: unknown = await response.json().catch(() => ({}));
-    const detail = getApiErrorDetail(data as ApiErrorPayload);
-    if (response.status === 404 && detail === 'Company not found.') {
-      window.dispatchEvent(
-        new CustomEvent('recruitai:company-access-denied', { detail: getActiveCompanyId() }),
-      );
-    }
-    if (
-      response.status === 403 &&
-      detail === "You do not have permission to view this company's data."
-    ) {
-      window.dispatchEvent(
-        new CustomEvent('recruitai:company-view-access-denied', { detail: getActiveCompanyId() }),
-      );
-    }
-    throw new ApiError(
-      detail || `Request failed (${response.status}). Try again.`,
-      response.status,
-    );
-  }
+  const response = await request(path, {}, {});
   const objectUrl = URL.createObjectURL(await response.blob());
   const link = document.createElement('a');
   link.href = objectUrl;
   link.download = filename;
   link.click();
-  URL.revokeObjectURL(objectUrl);
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
 }

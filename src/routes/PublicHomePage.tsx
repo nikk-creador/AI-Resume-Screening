@@ -1,451 +1,412 @@
+import { useEffect, useRef, useState } from 'react';
+import type { MouseEvent } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+
 import {
-  ArrowRightOutlined,
-  ArrowUpOutlined,
-  CheckCircleFilled,
+  DiffOutlined,
   FileSearchOutlined,
-  RobotOutlined,
-  SafetyCertificateOutlined,
+  FileTextOutlined,
+  MessageOutlined,
+  PlusOutlined,
   TeamOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
-import { Typography } from 'antd';
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
 
 import { routes } from './paths';
+import Brand from '../components/layout/Brand';
+import { SCREENING_TAB_LABELS } from '../constants/screening';
 
-const { Paragraph, Text, Title } = Typography;
-const hasDemoAccount = Boolean(__DEMO_LOGIN__);
-
-const steps = [
+const workflow = [
   {
-    number: '01',
-    icon: <FileSearchOutlined />,
-    title: 'Set the role criteria',
+    icon: <FileTextOutlined />,
+    title: 'Set up the role',
     description:
-      'Add the job description and define the skills and requirements your team wants to review.',
+      'Add a job description in Role setup. Add preferred qualifications or apply a saved screening template.',
   },
   {
-    number: '02',
     icon: <UploadOutlined />,
-    title: 'Add candidate resumes',
+    title: 'Add resumes',
     description:
-      'Upload resumes to one screening and follow parsing and evaluation progress as it runs.',
+      'Upload resume files and select Start screening. Follow evaluation progress in Candidates.',
   },
   {
-    number: '03',
     icon: <TeamOutlined />,
-    title: 'Review the evidence',
+    title: 'Review candidate rankings',
     description:
-      'Explore requirement signals and resume excerpts, then make the decision with your team.',
+      'Open Details to understand a match score or use Compare to look at evidence side by side.',
   },
 ];
 
-const reviewPrinciples = [
-  'See the resume evidence behind candidate signals.',
-  'Keep required criteria visible during review.',
-  'Leave final decisions with the hiring team.',
+const reviewTools = [
+  {
+    icon: <DiffOutlined />,
+    title: 'Compare candidates',
+    description:
+      'Put candidate results side by side and examine the evidence for the same role requirements.',
+  },
+  {
+    icon: <TeamOutlined />,
+    title: 'Team review',
+    description: 'Assign reviewers and read their assessments alongside the screening results.',
+  },
+  {
+    icon: <MessageOutlined />,
+    title: 'Interview questions',
+    description:
+      'Draft follow-up questions grounded in the role criteria and evidence from a candidate’s resume.',
+  },
+];
+
+const questions = [
+  {
+    question: 'What files can I upload?',
+    answer:
+      'Upload resumes as PDF, DOCX, PNG, JPEG, or TIFF files. For batch uploads, you can group resumes in a ZIP archive. Paste a job description or upload it as a PDF, DOCX, or TXT file.',
+  },
+  {
+    question: 'Can I reuse the same screening criteria?',
+    answer:
+      'Yes. Save a screening template with your criteria and use it when setting up another role.',
+  },
+  {
+    question: 'How should I interpret a ranking?',
+    answer:
+      'Use the ranking to decide where to look first. Check the underlying resume excerpts against the job requirements and add your own review before making a hiring decision.',
+  },
 ];
 
 export default function PublicHomePage() {
-  const [previewMode, setPreviewMode] = useState<'overview' | 'evidence'>('overview');
+  const navigate = useNavigate();
+  const scrollToSection = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)
+      return;
+
+    const { hash } = event.currentTarget;
+    const section = document.getElementById(hash.slice(1));
+    if (!section) return;
+
+    event.preventDefault();
+    if (window.location.hash !== hash) void navigate({ hash }, { preventScrollReset: true });
+    section.focus({ preventScroll: true });
+    section.scrollIntoView({
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? 'instant'
+        : 'smooth',
+      block: 'start',
+    });
+  };
+
+  const [year] = useState(() => new Date().getFullYear());
+  const [previewStep, setPreviewStep] = useState(0);
+  const [previewPlaying, setPreviewPlaying] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: no-preference)').matches,
+  );
+  const previewTab = previewStep === 0 ? 'setup' : 'candidates';
+  const showDetails = previewStep === 2;
+  const previewStages = ['Role setup', 'Match score', 'Score explanation'];
+
+  useEffect(() => {
+    if (!previewPlaying) return;
+    const timeout = window.setTimeout(
+      setPreviewStep,
+      previewStep === 2 ? 3400 : 2400,
+      previewStep === 2 ? 0 : previewStep + 1,
+    );
+    return () => window.clearTimeout(timeout);
+  }, [previewPlaying, previewStep]);
+
+  const selectPreviewStep = (step: number) => {
+    setPreviewPlaying(false);
+    setPreviewStep(step);
+  };
+
+  const pageRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!pageRef.current || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          entry.target.classList.add('is-revealed');
+          observer.unobserve(entry.target);
+        }
+      },
+      { threshold: 0.14 },
+    );
+
+    pageRef.current
+      .querySelectorAll('.site-reveal')
+      .forEach((element) => observer.observe(element));
+    return () => observer.disconnect();
+  }, []);
 
   return (
-    <div className="public-home">
-      <header className="landing-nav">
-        <div className="landing-nav-inner">
-          <Link className="brand landing-brand" to={routes.publicHome} aria-label="RecruitAI home">
-            <span className="brand-mark">R</span>
-            <span>
-              Recruit<span className="brand-accent">AI</span>
-            </span>
-          </Link>
-
-          <nav className="landing-nav-links" aria-label="Main navigation">
-            <a href="#how-it-works">How it works</a>
-            <a href="#review-principles">Our approach</a>
-          </nav>
-
-          <div className="landing-nav-actions">
-            <Link className="landing-signin" to={routes.signIn}>
-              Sign in
-            </Link>
-            <Link className="landing-nav-cta" to={routes.register}>
-              Create account
-            </Link>
-          </div>
-        </div>
+    <div className="public-home" ref={pageRef}>
+      <header className="site-header site-width">
+        <Brand />
+        <nav aria-label="Main navigation">
+          <a className="site-workflow-link" href="#screening-film" onClick={scrollToSection}>
+            Watch the film
+          </a>
+          <a className="site-workflow-link" href="#workflow" onClick={scrollToSection}>
+            How it works
+          </a>
+          <a className="site-workflow-link" href="#questions" onClick={scrollToSection}>
+            FAQ
+          </a>
+          <Link to={routes.signIn}>Sign in</Link>
+        </nav>
       </header>
 
       <main>
-        <section className="landing-hero" aria-labelledby="landing-title">
-          <div className="landing-hero-inner">
-            <div className="landing-hero-copy">
-              <Text className="landing-eyebrow">
-                <span className="landing-eyebrow-dot" />
-                AI-assisted resume screening
-              </Text>
-              <Title id="landing-title" level={1}>
-                AI matches resumes to <span>your role criteria.</span>
-              </Title>
-              <Paragraph className="landing-hero-description">
-                AI extracts job requirements, matches them with resume evidence, and brings
-                supporting excerpts into view. Recruiters review the context and make the final
-                decision.
-              </Paragraph>
-              <div className="landing-hero-actions">
-                <Link className="landing-primary-cta" to={routes.signIn}>
-                  {hasDemoAccount ? 'Try the demo' : 'Sign in'} <ArrowRightOutlined />
+        <section className="site-hero site-width" aria-labelledby="landing-title">
+          <div className="site-hero-copy">
+            <h1 id="landing-title">
+              A match score is just the start. <span>What supports it?</span>
+            </h1>
+            <p>
+              Set up a role, screen résumés, and see which qualifications and résumé evidence
+              support each candidate’s score.
+            </p>
+            <div className="site-actions">
+              <Link className="site-button" to={routes.register}>
+                Create an account
+              </Link>
+              {Boolean(__DEMO_LOGIN__) && (
+                <Link className="site-button site-button-secondary" to={routes.signIn}>
+                  Try the demo
                 </Link>
-                <a className="landing-secondary-cta" href="#how-it-works">
-                  See how it works
-                </a>
+              )}
+            </div>
+          </div>
+          <div className="site-product" role="group" aria-label="Interactive screening example">
+            <div className="site-product-glow" aria-hidden="true" />
+            <div className="site-preview">
+              <div className="site-preview-header" aria-hidden="true">
+                <span className="brand-mark">R</span>
+                <strong>RecruitAI</strong>
               </div>
-              <div className="landing-proof-points" aria-label="How RecruitAI helps">
-                <span>
-                  <CheckCircleFilled /> AI-assisted matching
-                </span>
-                <span>
-                  <CheckCircleFilled /> Evidence visible
-                </span>
-                <span>
-                  <CheckCircleFilled /> Recruiter decides
-                </span>
+              <div className="site-preview-content">
+                <div className="site-preview-heading">
+                  <div>
+                    <span>Example screening</span>
+                    <h2>Senior product designer</h2>
+                  </div>
+                  <span className="site-review-tag">Saved</span>
+                </div>
+                <div className="site-preview-tabs" role="group" aria-label="Screening example view">
+                  {(['setup', 'candidates'] as const).map((tab) => (
+                    <button
+                      key={tab}
+                      type="button"
+                      aria-pressed={previewTab === tab}
+                      onClick={() => selectPreviewStep(tab === 'setup' ? 0 : 1)}
+                    >
+                      {SCREENING_TAB_LABELS[tab]}
+                    </button>
+                  ))}
+                </div>
+                <div className="site-preview-panel">
+                  <div className="site-preview-evidence" inert={previewTab !== 'setup'}>
+                    <ul>
+                      <li>
+                        <UploadOutlined aria-hidden="true" />
+                        <strong>Upload resumes</strong>
+                        <span>1 added</span>
+                      </li>
+                      <li>
+                        <FileTextOutlined aria-hidden="true" />
+                        <strong>Job description</strong>
+                        <span>Added</span>
+                      </li>
+                      <li>
+                        <PlusOutlined aria-hidden="true" />
+                        <strong>Preferred to have</strong>
+                        <span>Design systems</span>
+                      </li>
+                    </ul>
+                  </div>
+                  <div className="site-preview-evidence" inert={previewTab !== 'candidates'}>
+                    <h3>Candidate rankings</h3>
+                    <div className="site-preview-candidate">
+                      <span className="site-preview-candidate-name">
+                        <strong>Taylor Morgan</strong>
+                        <small>Example candidate</small>
+                      </span>
+                      <span className="site-preview-score" aria-label="Match score: 84 out of 100">
+                        84<small>/100</small>
+                        <span className="site-preview-score-meter" aria-hidden="true" />
+                      </span>
+                      <button
+                        type="button"
+                        className="site-preview-details"
+                        aria-expanded={showDetails}
+                        aria-controls="welcome-score-explanation"
+                        onFocus={(event) => {
+                          if (event.currentTarget.matches(':focus-visible'))
+                            setPreviewPlaying(false);
+                        }}
+                        onClick={() => selectPreviewStep(showDetails ? 1 : 2)}
+                      >
+                        Details
+                      </button>
+                    </div>
+                    <div
+                      id="welcome-score-explanation"
+                      className="site-preview-score-explanation"
+                      inert={!showDetails}
+                    >
+                      <strong>Score explanation</strong>
+                      <p>Requirements matched: 2 of 3</p>
+                      <p>
+                        Skills with evidence: <mark>Product discovery, design systems</mark>
+                      </p>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
-
-            <div
-              className="landing-preview-wrap"
-              role="group"
-              aria-label="Example screening preview"
-            >
-              <div className="landing-preview-glow" />
-              <svg
-                className="landing-network-art"
-                viewBox="0 0 620 470"
-                fill="none"
-                aria-hidden="true"
-                focusable="false"
-              >
-                <path
-                  className="landing-network-path"
-                  d="M0 138 78 83l67 29 71-80 70 36 74-40 70 52 76-56 114 70"
-                />
-                <path
-                  className="landing-network-path landing-network-path-secondary"
-                  d="m0 360 82-48 76 106 80-74 78 98 81-80 89 68 134-80"
-                />
-                <path
-                  className="landing-network-path landing-network-path-secondary"
-                  d="m12 140-12 220m216-308 22 292m268-348-20 406"
-                />
-                <g className="landing-network-nodes">
-                  <circle cx="0" cy="138" r="4" />
-                  <circle cx="78" cy="83" r="5" />
-                  <circle cx="145" cy="112" r="4" />
-                  <circle cx="216" cy="32" r="5" />
-                  <circle cx="286" cy="68" r="4" />
-                  <circle cx="360" cy="28" r="5" />
-                  <circle cx="430" cy="80" r="4" />
-                  <circle cx="506" cy="24" r="5" />
-                  <circle cx="620" cy="94" r="4" />
-                  <circle cx="0" cy="360" r="4" />
-                  <circle cx="82" cy="312" r="5" />
-                  <circle cx="158" cy="418" r="4" />
-                  <circle cx="238" cy="344" r="5" />
-                  <circle cx="316" cy="442" r="4" />
-                  <circle cx="397" cy="362" r="5" />
-                  <circle cx="486" cy="430" r="4" />
-                  <circle cx="620" cy="350" r="4" />
-                </g>
-              </svg>
-              <div className="landing-preview-card">
-                <div className="landing-preview-heading">
-                  <div>
-                    <Text className="landing-preview-kicker">SCREENING OVERVIEW</Text>
-                    <Title level={4}>Senior product designer</Title>
-                    <Text type="secondary">Example review workspace</Text>
-                  </div>
-                  <span className="landing-preview-status">
-                    <span /> In review
-                  </span>
-                </div>
-
-                <div
-                  className="landing-preview-switcher"
-                  role="group"
-                  aria-label="Example preview"
-                >
+            <div className="site-preview-sequence">
+              <div className="site-preview-sequence-steps" role="group" aria-label="Preview steps">
+                {previewStages.map((stage, step) => (
                   <button
                     type="button"
-                    aria-pressed={previewMode === 'overview'}
-                    onClick={() => setPreviewMode('overview')}
+                    key={stage}
+                    aria-pressed={step === previewStep}
+                    data-playing={step === previewStep && previewPlaying}
+                    onClick={() => selectPreviewStep(step)}
                   >
-                    Overview
+                    {stage}
                   </button>
-                  <button
-                    type="button"
-                    aria-pressed={previewMode === 'evidence'}
-                    onClick={() => setPreviewMode('evidence')}
-                  >
-                    Candidate evidence
-                  </button>
-                </div>
-
-                <div className="landing-preview-panel" key={previewMode}>
-                  {previewMode === 'overview' ? (
-                    <>
-                      <div className="landing-preview-summary">
-                        <div>
-                          <strong>12</strong>
-                          <span>resumes added</span>
-                        </div>
-                        <div>
-                          <strong>4</strong>
-                          <span>need review</span>
-                        </div>
-                        <div>
-                          <strong>3</strong>
-                          <span>role criteria</span>
-                        </div>
-                      </div>
-
-                      <div className="landing-preview-list-heading">
-                        <Text strong>Requirement evidence</Text>
-                        <Text type="secondary">Example</Text>
-                      </div>
-                      <div className="landing-evidence-row">
-                        <span className="landing-evidence-icon">
-                          <CheckCircleFilled />
-                        </span>
-                        <div>
-                          <Text strong>Product strategy</Text>
-                          <Text type="secondary">Evidence excerpt available</Text>
-                        </div>
-                        <span className="landing-evidence-tag">Supported</span>
-                      </div>
-                      <div className="landing-evidence-row">
-                        <span className="landing-evidence-icon landing-evidence-icon-review">
-                          <FileSearchOutlined />
-                        </span>
-                        <div>
-                          <Text strong>Team leadership</Text>
-                          <Text type="secondary">Recruiter review suggested</Text>
-                        </div>
-                        <span className="landing-evidence-tag landing-evidence-tag-review">
-                          Review
-                        </span>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="landing-candidate-heading">
-                        <span className="landing-candidate-avatar">01</span>
-                        <span className="landing-candidate-copy">
-                          <Text className="landing-preview-kicker">EXAMPLE CANDIDATE</Text>
-                          <Text strong>Product designer</Text>
-                        </span>
-                        <span className="landing-candidate-status">
-                          <FileSearchOutlined /> Review suggested
-                        </span>
-                      </div>
-                      <div className="landing-evidence-quote">
-                        <Text className="landing-preview-kicker">PRODUCT STRATEGY</Text>
-                        <blockquote>
-                          Led product discovery for a multi-team redesign and partnered with
-                          engineering to ship a new onboarding flow.
-                        </blockquote>
-                        <Text type="secondary">Resume excerpt - Example text</Text>
-                      </div>
-                      <div className="landing-evidence-guidance">
-                        <SafetyCertificateOutlined />
-                        <span>Compare the excerpt with the full resume and role criteria.</span>
-                      </div>
-                    </>
-                  )}
-                </div>
-
-                <div className="landing-preview-note">
-                  <SafetyCertificateOutlined />
-                  <span>Signals support review. They do not make hiring decisions.</span>
-                </div>
-              </div>
-              <div className="landing-floating-note">
-                <span className="landing-floating-note-icon">
-                  <TeamOutlined />
-                </span>
-                <span>
-                  <strong>Team led</strong>
-                  <small>Recruiters make the call</small>
-                </span>
+                ))}
               </div>
             </div>
           </div>
         </section>
 
-        <section id="how-it-works" className="landing-section landing-how" aria-labelledby="how-title">
-          <div className="landing-section-heading">
-            <Text className="landing-eyebrow">A SIMPLE WORKFLOW</Text>
-            <Title id="how-title" level={2}>
-              From job description to informed review
-            </Title>
-            <Paragraph>
-              Keep role criteria, candidate documents, and reviewer context together in one place.
-            </Paragraph>
+        <section
+          id="screening-film"
+          tabIndex={-1}
+          className="site-demo site-width"
+          aria-labelledby="demo-title"
+        >
+          <div className="site-demo-copy site-reveal">
+            <h2 id="demo-title">Watch the product film</h2>
+            <p>
+              A 24-second look at the path from role setup to the evidence behind a match score.
+            </p>
           </div>
-          <div className="landing-step-grid">
-            {steps.map((step) => (
-              <article className="landing-step-card" key={step.number}>
-                <div className="landing-step-topline">
-                  <span className="landing-step-icon">{step.icon}</span>
-                  <span className="landing-step-number">{step.number}</span>
-                </div>
-                <Title level={4}>{step.title}</Title>
-                <Paragraph>{step.description}</Paragraph>
+          <video
+            className="site-demo-video"
+            aria-labelledby="demo-title"
+            controls
+            playsInline
+            preload="metadata"
+            poster="/media/screening-demo-poster.jpg"
+          >
+            <source src="/media/screening-demo.mp4" type="video/mp4" />
+            <track kind="captions" src="/media/screening-demo.vtt" srcLang="en" label="English" />
+            <a href="/media/screening-demo.mp4">Open the RecruitAI product film</a>
+          </video>
+        </section>
+
+        <section
+          id="workflow"
+          tabIndex={-1}
+          className="site-workflow site-width"
+          aria-labelledby="workflow-title"
+        >
+          <h2 id="workflow-title">From role to review</h2>
+          <div className="site-workflow-grid">
+            {workflow.map(({ icon, title, description }) => (
+              <article className="site-reveal" key={title}>
+                <span aria-hidden="true">{icon}</span>
+                <h3>{title}</h3>
+                <p>{description}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="site-evidence" aria-labelledby="evidence-title">
+          <div className="site-evidence-inner site-width">
+            <div className="site-evidence-copy site-reveal">
+              <h2 id="evidence-title">Evidence behind each match</h2>
+              <p>
+                Open Details for a match score summary. In Compare, review how candidates matched
+                the same criteria and read supporting excerpts where available.
+              </p>
+            </div>
+            <figure className="site-evidence-example site-reveal">
+              <figcaption>
+                <FileSearchOutlined /> Example evidence
+              </figcaption>
+              <p className="site-evidence-requirement">Work across design and engineering</p>
+              <blockquote>
+                <mark>Partnered with engineering</mark> to design, test, and release a shared
+                onboarding flow.
+              </blockquote>
+              <p className="site-evidence-source">Illustrative resume excerpt</p>
+            </figure>
+          </div>
+        </section>
+
+        <section className="site-review-tools site-width" aria-labelledby="review-tools-title">
+          <h2 id="review-tools-title" className="site-reveal">
+            Tools for candidate review
+          </h2>
+          <div className="site-review-grid">
+            {reviewTools.map(({ icon, title, description }) => (
+              <article className="site-review-tool site-reveal" key={title}>
+                <span className="site-review-icon" aria-hidden="true">
+                  {icon}
+                </span>
+                <h3>{title}</h3>
+                <p>{description}</p>
               </article>
             ))}
           </div>
         </section>
 
         <section
-          id="review-principles"
-          className="landing-principles"
-          aria-labelledby="principles-title"
+          id="questions"
+          tabIndex={-1}
+          className="site-questions site-width"
+          aria-labelledby="questions-title"
         >
-          <div className="landing-principles-inner">
-            <div className="landing-principles-copy">
-              <Text className="landing-eyebrow">AI-ASSISTED. EVIDENCE-LED.</Text>
-              <Title id="principles-title" level={2}>
-                Keep the reasoning close to the resume.
-              </Title>
-              <Paragraph>
-                RecruitAI extracts job requirements, compares them with resume experience, and
-                surfaces relevant excerpts for a closer look. Your team reviews the context and
-                makes the decision.
-              </Paragraph>
-              <ul className="landing-principles-list">
-                {reviewPrinciples.map((principle) => (
-                  <li key={principle}>
-                    <CheckCircleFilled />
-                    <span>{principle}</span>
-                  </li>
-                ))}
-              </ul>
-              <Paragraph className="landing-workspace-note">
-                Screenings are scoped to the selected company workspace. Follow your company
-                policies when handling candidate documents.
-              </Paragraph>
-            </div>
-
-            <div
-              className="landing-ai-evidence-card"
-              role="group"
-              aria-label="Example AI matching role criteria to resume evidence"
-            >
-              <div className="landing-ai-card-heading">
-                <span className="landing-ai-icon">
-                  <RobotOutlined />
-                </span>
-                <span>
-                  <Text className="landing-preview-kicker">AI MATCHING PREVIEW</Text>
-                  <strong>Role criteria to resume evidence</strong>
-                </span>
-                <span className="landing-ai-example-badge">Example</span>
-              </div>
-
-              <div className="landing-ai-criterion">
-                <span className="landing-ai-label">ROLE CRITERION</span>
-                <strong>Product strategy</strong>
-                <CheckCircleFilled />
-              </div>
-              <div className="landing-ai-connector" aria-hidden="true">
-                <span />
-              </div>
-              <div className="landing-ai-evidence">
-                <div className="landing-ai-evidence-heading">
-                  <span>
-                    <FileSearchOutlined /> Resume excerpt
-                  </span>
-                  <Text type="secondary">Example</Text>
-                </div>
-                <blockquote>
-                  Led product discovery for a multi-team redesign and partnered with engineering to
-                  ship a new onboarding flow.
-                </blockquote>
-                <span className="landing-ai-evidence-match">
-                  <CheckCircleFilled /> Relevant evidence surfaced
-                </span>
-              </div>
-
-              <div className="landing-ai-human-note">
-                <SafetyCertificateOutlined />
-                <span>AI surfaces evidence. Recruiters make the call.</span>
-              </div>
-            </div>
+          <h2 id="questions-title" className="site-reveal">
+            Common questions
+          </h2>
+          <div className="site-question-list">
+            {questions.map(({ question, answer }) => (
+              <details key={question}>
+                <summary>
+                  {question}
+                  <PlusOutlined aria-hidden="true" />
+                </summary>
+                <p>{answer}</p>
+              </details>
+            ))}
           </div>
         </section>
 
-        <section className="landing-final-cta" aria-labelledby="final-cta-title">
-          <div>
-            <Text className="landing-eyebrow">START WITH ONE ROLE</Text>
-            <Title id="final-cta-title" level={2}>
-              Make your next candidate review easier to follow.
-            </Title>
-          </div>
-          <Link className="landing-primary-cta" to={routes.register}>
-            Create your workspace <ArrowRightOutlined />
+        <section className="site-final site-width" aria-labelledby="site-final-title">
+          <h2 id="site-final-title">Set up your first screening</h2>
+          <Link className="site-button" to={routes.register}>
+            Create an account
           </Link>
         </section>
       </main>
 
-      <footer className="landing-footer">
-        <div className="landing-footer-inner">
-          <div className="landing-footer-main">
-            <div className="landing-footer-brand-block">
-              <Link className="brand landing-brand" to={routes.publicHome}>
-                <span className="brand-mark">R</span>
-                <span>
-                  Recruit<span className="brand-accent">AI</span>
-                </span>
-              </Link>
-              <p className="landing-footer-tagline">
-                Make every candidate review easier to understand and discuss.
-              </p>
-              <div className="landing-footer-principle">
-                <SafetyCertificateOutlined />
-                <span>AI-assisted review. Human-led decisions.</span>
-              </div>
-            </div>
-
-            <nav className="landing-footer-nav" aria-label="Footer navigation">
-              <div className="landing-footer-nav-group">
-                <Text className="landing-footer-label">Explore</Text>
-                <a href="#how-it-works">How it works</a>
-                <a href="#review-principles">Our approach</a>
-              </div>
-              <div className="landing-footer-nav-group">
-                <Text className="landing-footer-label">Your account</Text>
-                <Link to={routes.signIn}>Sign in</Link>
-                <Link to={routes.register}>Create account</Link>
-              </div>
-            </nav>
-
-            <div className="landing-footer-cta-card">
-              <Text className="landing-footer-label">START WITH ONE ROLE</Text>
-              <strong>Bring your next review into focus.</strong>
-              <Link className="landing-footer-action" to={routes.register}>
-                Create your workspace <ArrowRightOutlined />
-              </Link>
-            </div>
-          </div>
-
-          <div className="landing-footer-bottom">
-            <span>Copyright {new Date().getFullYear()} RecruitAI</span>
-            <a className="landing-footer-top-link" href="#landing-title">
-              Back to top <ArrowUpOutlined />
-            </a>
-          </div>
-        </div>
+      <footer className="site-footer site-width">
+        <Brand />
+        <span>© {year} RecruitAI</span>
+        <Link to={routes.privacy}>Privacy</Link>
+        <Link to={routes.register}>Create an account</Link>
       </footer>
     </div>
   );

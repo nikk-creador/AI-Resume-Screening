@@ -63,14 +63,14 @@ export async function completePasswordReset(
   );
 }
 
-export async function loadCurrentUser(): Promise<AuthUser | null> {
+export async function loadCurrentUser(signal?: AbortSignal): Promise<AuthUser | null> {
   try {
     const response = await apiRequest<AuthResponse | null>(
       '/api/auth/me',
-      {},
+      { signal },
       { timeoutMs: API_TIMEOUT_MS, notifyUnauthorized: false },
     );
-    if (!response) throw new ApiError('Could not verify your session.', 500);
+    if (!response?.user) throw new ApiError('Could not verify your session.', 500);
     return applyCompanyPreference(response.user);
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) return null;
@@ -84,7 +84,7 @@ export async function signIn(email: string, password: string): Promise<AuthUser>
     { method: 'POST', body: JSON.stringify({ email, password }) },
     { timeoutMs: API_TIMEOUT_MS, notifyUnauthorized: false },
   );
-  if (!response) throw new ApiError('Could not start your session.', 500);
+  if (!response?.user) throw new ApiError('Could not start your session.', 500);
   return applyCompanyPreference(response.user);
 }
 
@@ -94,14 +94,10 @@ export async function signInWithGoogle(credential: string): Promise<AuthUser> {
     { method: 'POST', body: JSON.stringify({ credential }) },
     { timeoutMs: API_TIMEOUT_MS, notifyUnauthorized: false },
   );
-  if (!response) throw new ApiError('Could not start your Google session.', 500);
+  if (!response?.user) throw new ApiError('Could not start your Google session.', 500);
   return applyCompanyPreference(response.user);
 }
 
 export async function signOut(): Promise<void> {
-  await apiRequest<null>(
-    '/api/auth/logout',
-    { method: 'POST' },
-    { timeoutMs: API_TIMEOUT_MS },
-  );
+  await apiRequest<null>('/api/auth/logout', { method: 'POST' }, { timeoutMs: API_TIMEOUT_MS });
 }

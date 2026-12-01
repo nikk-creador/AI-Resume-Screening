@@ -1,4 +1,5 @@
 import { apiRequest as request } from './api/client';
+import { API_TIMEOUT_MS } from './api/config';
 import type {
   CandidatePipelineStage,
   EvaluationCriterion,
@@ -24,8 +25,15 @@ export async function suggestScreeningCriteria(
 
 export { ApiError } from './api/client';
 
-export async function loadScreening(screeningId: string): Promise<ScreeningApiRecord> {
-  return request<ScreeningApiRecord>(`/api/screenings/${encodeURIComponent(screeningId)}`);
+export async function loadScreening(
+  screeningId: string,
+  signal?: AbortSignal,
+): Promise<ScreeningApiRecord> {
+  return request<ScreeningApiRecord>(
+    `/api/screenings/${encodeURIComponent(screeningId)}`,
+    { signal },
+    { timeoutMs: API_TIMEOUT_MS },
+  );
 }
 
 export async function updateScreening(
@@ -82,10 +90,15 @@ export async function listScreenings(
   skip: number,
   limit: number,
   search: string,
+  signal?: AbortSignal,
 ): Promise<ScreeningListResponse> {
   const parameters = new URLSearchParams({ skip: String(skip), limit: String(limit) });
   if (search.trim()) parameters.set('search', search.trim());
-  return request<ScreeningListResponse>(`/api/screenings?${parameters.toString()}`);
+  return request<ScreeningListResponse>(
+    `/api/screenings?${parameters.toString()}`,
+    { signal },
+    { timeoutMs: API_TIMEOUT_MS },
+  );
 }
 
 export async function retryScreening(
@@ -131,12 +144,14 @@ export async function createScreening({
 export async function uploadResumeBatch(
   screeningId: string,
   resumes: File[],
+  authorizationConfirmed: true,
 ): Promise<ScreeningApiRecord> {
   const formData = new FormData();
   resumes.forEach((resume) => formData.append('resumes', resume));
   return request<ScreeningApiRecord>(`/api/screenings/${encodeURIComponent(screeningId)}/resumes`, {
     method: 'POST',
     body: formData,
+    headers: { 'X-Resume-Upload-Authorized': String(authorizationConfirmed) },
   });
 }
 

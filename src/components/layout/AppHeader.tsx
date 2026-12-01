@@ -1,51 +1,18 @@
-import { useState } from 'react';
-import type { MenuProps } from 'antd';
-import { Button, Dropdown } from 'antd';
-import { useMatch } from 'react-router-dom';
+import { Button } from 'antd';
 
-import {
-  DownOutlined,
-  LogoutOutlined,
-  SettingOutlined,
-  UnorderedListOutlined,
-  UserOutlined,
-} from '@ant-design/icons';
+import { LogoutOutlined } from '@ant-design/icons';
 
-import OrganizationManager from '../../features/organization/components/OrganizationManager';
+import Brand from './Brand';
 import { routes } from '../../routes/paths';
 import type { AuthUser } from '../../types/auth';
-import type { CompanyAccess } from '../../types/organization';
 
 interface AppHeaderProps {
   user: AuthUser;
-  companies: CompanyAccess[];
-  activeCompany: CompanyAccess;
-  onSelectCompany: (companyId: string) => void;
-  onCompanyCreated: (company: CompanyAccess) => void;
-  onCompanyArchived: (companyId: string) => void;
-  onCompanyRestored: () => Promise<void>;
-  onShowScreenings: () => void;
+  signingOut: boolean;
   onSignOut: () => void;
 }
 
-const ORGANIZATION_MENU_KEY = 'organization';
-const SIGN_OUT_MENU_KEY = 'sign-out';
-
-export default function AppHeader({
-  user,
-  companies,
-  activeCompany,
-  onSelectCompany,
-  onCompanyCreated,
-  onCompanyArchived,
-  onCompanyRestored,
-  onShowScreenings,
-  onSignOut,
-}: AppHeaderProps) {
-  const [organizationPanelOpen, setOrganizationPanelOpen] = useState(false);
-  const isShowingScreeningsList = Boolean(useMatch({ path: routes.screenings, end: true }));
-  const isShowingScreeningDetail = Boolean(useMatch({ path: routes.screening, end: false }));
-  const isShowingScreenings = isShowingScreeningsList || isShowingScreeningDetail;
+export default function AppHeader({ user, signingOut, onSignOut }: AppHeaderProps) {
   const initials = user.full_name
     .trim()
     .split(/\s+/)
@@ -53,88 +20,22 @@ export default function AppHeader({
     .map((part) => part.charAt(0))
     .join('')
     .toUpperCase();
-  const accountMenuItems: MenuProps['items'] = [
-    {
-      key: ORGANIZATION_MENU_KEY,
-      icon: <UserOutlined />,
-      label: 'My Profile',
-      onClick: () => setOrganizationPanelOpen(true),
-    },
-    {
-      key: 'settings',
-      icon: <SettingOutlined />,
-      label: 'Settings',
-      onClick: () => setOrganizationPanelOpen(true),
-    },
-    { type: 'divider' },
-    {
-      type: 'group',
-      label: 'Switch Organization',
-      children: companies.map((company) => ({
-        key: company.id,
-        label: `${company.organization_name} / ${company.name}`,
-        onClick: () => onSelectCompany(company.id),
-      })),
-    },
-    { type: 'divider' },
-    {
-      key: SIGN_OUT_MENU_KEY,
-      icon: <LogoutOutlined />,
-      label: 'Sign out',
-      danger: true,
-      onClick: onSignOut,
-    },
-  ];
-
   return (
-    <header className="topbar">
-      <div className="topbar-inner">
-        <a className="brand" href="#main" aria-label="RecruitAI home">
-          <span className="brand-mark">R</span>
-          <span>
-            Recruit<span className="brand-accent">AI</span>
-          </span>
-        </a>
-        <nav className="topbar-navigation" aria-label="Workspace navigation">
-          <Button
-            className={`topbar-navigation-link${isShowingScreenings ? ' is-active' : ''}`}
-            type="text"
-            icon={<UnorderedListOutlined />}
-            aria-current={isShowingScreenings ? 'page' : undefined}
-            onClick={onShowScreenings}
-          >
-            Screenings
-          </Button>
-        </nav>
-        <Dropdown
-          menu={{ items: accountMenuItems, selectedKeys: [activeCompany.id], selectable: true }}
-          trigger={['click']}
-          placement="bottomRight"
-          rootClassName="topbar-account-menu"
-        >
-          <button
-            type="button"
-            className="topbar-account"
-            aria-label="Account menu"
-            aria-haspopup="menu"
-          >
-            <span className="workspace-avatar" title={user.full_name} aria-hidden="true">
-              {initials || 'AI'}
+    <header className="workspace-header">
+      <div className="workspace-header-inner">
+        <Brand to={routes.screenings} />
+        <div className="workspace-profile">
+          <div className="workspace-profile-user">
+            <span className="workspace-avatar" aria-hidden="true">
+              {initials || 'R'}
             </span>
-            <span className="workspace-label">{user.full_name}</span>
-            <DownOutlined className="topbar-account-caret" aria-hidden="true" />
-          </button>
-        </Dropdown>
+            <span title={user.full_name}>{user.full_name}</span>
+          </div>
+          <Button type="text" icon={<LogoutOutlined />} loading={signingOut} onClick={onSignOut}>
+            Sign out
+          </Button>
+        </div>
       </div>
-      <OrganizationManager
-        open={organizationPanelOpen}
-        activeCompany={activeCompany}
-        companies={companies}
-        onClose={() => setOrganizationPanelOpen(false)}
-        onCompanyCreated={onCompanyCreated}
-        onCompanyArchived={onCompanyArchived}
-        onCompanyRestored={onCompanyRestored}
-      />
     </header>
   );
 }

@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { routes } from '../../../routes/paths';
 import { setActiveCompanyId } from '../../../services/api/client';
 import { queryKeys } from '../../../services/api/queryKeys';
-import { acceptInvitation, loadInvitation } from '../../../services/organizationApi';
+import { acceptInvitation, loadInvitation } from '../../../services/invitationApi';
 import type { AuthUser } from '../../../types/auth';
 import { getErrorMessage } from '../../../utils/errors';
 
@@ -62,7 +62,7 @@ export default function AcceptInvitationPage({ user }: { user: AuthUser | null }
 
   if (!token) {
     return (
-      <main className="auth-page">
+      <main className="invitation-page">
         {contextHolder}
         <Result
           status="warning"
@@ -81,7 +81,7 @@ export default function AcceptInvitationPage({ user }: { user: AuthUser | null }
   }
   if (invitationQuery.error || !invitationQuery.data) {
     return (
-      <main className="auth-page">
+      <main className="invitation-page">
         {contextHolder}
         <Result
           status="warning"
@@ -95,9 +95,9 @@ export default function AcceptInvitationPage({ user }: { user: AuthUser | null }
   const invitation = invitationQuery.data;
   const signedInAsInvitee = user?.email.toLowerCase() === invitation.email.toLowerCase();
   return (
-    <main className="auth-page">
+    <main className="invitation-page">
       {contextHolder}
-      <section className="auth-card" aria-labelledby="invitation-heading">
+      <section className="invitation-card auth-card" aria-labelledby="invitation-heading">
         <Text className="eyebrow">COMPANY INVITATION</Text>
         <Title id="invitation-heading" level={2}>
           Join {invitation.company_name}

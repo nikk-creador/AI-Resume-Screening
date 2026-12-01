@@ -17,18 +17,6 @@ export const queryKeys = {
   teamReviews: (screeningId: string) => ['team-reviews', screeningId] as const,
   companyReviewers: (companyId: string) => ['company-reviewers', companyId] as const,
   interviewQuestions: (resumeId: string) => ['interview-questions', resumeId] as const,
-  organization: {
-    root: ['organization'] as const,
-    members: (companyId: string) => [...queryKeys.organization.root, 'members', companyId] as const,
-    invitations: (companyId: string) =>
-      [...queryKeys.organization.root, 'invitations', companyId] as const,
-    auditLog: (companyId: string) =>
-      [...queryKeys.organization.root, 'audit-log', companyId] as const,
-    retentionPolicy: (companyId: string) =>
-      [...queryKeys.organization.root, 'retention-policy', companyId] as const,
-    companies: (organizationId: string) =>
-      [...queryKeys.organization.root, 'companies', organizationId] as const,
-  },
   invitations: {
     root: ['invitation'] as const,
     token: (token: string) => [...queryKeys.invitations.root, token] as const,

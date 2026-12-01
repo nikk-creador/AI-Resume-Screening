@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { queryKeys } from '../../../services/api/queryKeys';
@@ -25,10 +26,17 @@ import type {
   ScreeningCreateInput,
 } from '../../../types/screening';
 
+async function cacheScreening(queryClient: QueryClient, screening: ScreeningApiRecord) {
+  const queryKey = queryKeys.screenings.detail(screening.id);
+  await queryClient.cancelQueries({ queryKey, exact: true });
+  queryClient.setQueryData(queryKey, screening);
+  void queryClient.invalidateQueries({ queryKey: queryKeys.screenings.lists() });
+}
+
 export function useScreenings(skip: number, limit: number, search: string) {
   return useQuery({
     queryKey: queryKeys.screenings.list(skip, limit, search),
-    queryFn: () => listScreenings(skip, limit, search),
+    queryFn: ({ signal }) => listScreenings(skip, limit, search, signal),
   });
 }
 
@@ -38,7 +46,7 @@ export function useScreeningDetail(
 ) {
   return useQuery({
     queryKey: queryKeys.screenings.detail(screeningId ?? ''),
-    queryFn: () => loadScreening(screeningId!),
+    queryFn: ({ signal }) => loadScreening(screeningId!, signal),
     enabled: Boolean(screeningId),
     refetchInterval: (query) => {
       if (!options.pollWhileEvaluating) return false;
@@ -64,10 +72,7 @@ export function useScreeningMutations() {
         jobRequirements: screening.job_requirements ?? [],
         scoringConfig: screening.scoring_config,
       }),
-    onSuccess: (screening) => {
-      queryClient.setQueryData(queryKeys.screenings.detail(screening.id), screening);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.screenings.all() });
-    },
+    onSuccess: (screening) => cacheScreening(queryClient, screening),
   });
 
   const updateMutation = useMutation({
@@ -75,10 +80,7 @@ export function useScreeningMutations() {
       screeningId: string;
       changes: { name: string; job_description_text: string; criteria: EvaluationCriterion[] };
     }) => updateScreening(input.screeningId, input.changes),
-    onSuccess: (screening, input) => {
-      queryClient.setQueryData(queryKeys.screenings.detail(input.screeningId), screening);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.screenings.all() });
-    },
+    onSuccess: (screening) => cacheScreening(queryClient, screening),
   });
 
   const deleteMutation = useMutation({
@@ -95,29 +97,32 @@ export function useScreeningMutations() {
 export function useScreeningActions() {
   const queryClient = useQueryClient();
   const invalidateScreening = (screeningId: string) => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.screenings.detail(screeningId) });
-    void queryClient.invalidateQueries({ queryKey: queryKeys.screenings.all() });
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.screenings.detail(screeningId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.screenings.lists() }),
+    ]);
   };
 
   const createMutation = useMutation({
     mutationFn: (input: ScreeningCreateInput) => createScreening(input),
-    onSuccess: (screening) => {
-      queryClient.setQueryData(queryKeys.screenings.detail(screening.id), screening);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.screenings.all() });
-    },
+    onSuccess: (screening) => cacheScreening(queryClient, screening),
   });
   const uploadMutation = useMutation({
-    mutationFn: ({ screeningId, files }: { screeningId: string; files: File[] }) =>
-      uploadResumeBatch(screeningId, files),
-    onSuccess: (screening, input) => {
-      queryClient.setQueryData(queryKeys.screenings.detail(input.screeningId), screening);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.screenings.all() });
-    },
+    mutationFn: ({
+      screeningId,
+      files,
+      authorizationConfirmed,
+    }: {
+      screeningId: string;
+      files: File[];
+      authorizationConfirmed: true;
+    }) => uploadResumeBatch(screeningId, files, authorizationConfirmed),
+    onSuccess: (screening) => cacheScreening(queryClient, screening),
   });
   const deleteResumesMutation = useMutation({
     mutationFn: ({ resumeIds }: { screeningId: string | null; resumeIds: string[] }) =>
       deleteResumes(resumeIds),
-    onSuccess: (_result, { screeningId, resumeIds }) => {
+    onSuccess: ({ deleted_ids: deletedIds }, { screeningId }) => {
       if (screeningId) {
         queryClient.setQueryData<ScreeningApiRecord>(
           queryKeys.screenings.detail(screeningId),
@@ -125,7 +130,7 @@ export function useScreeningActions() {
             screening
               ? {
                   ...screening,
-                  resumes: screening.resumes.filter((resume) => !resumeIds.includes(resume.id)),
+                  resumes: screening.resumes.filter((resume) => !deletedIds.includes(resume.id)),
                 }
               : screening,
         );
@@ -166,10 +171,9 @@ export function useScreeningActions() {
     }) => reviewResumeScore(resumeId, score, note),
     onSuccess: (_result, { screeningId }) => {
       if (screeningId) {
-        invalidateScreening(screeningId);
-      } else {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.screenings.all() });
+        return invalidateScreening(screeningId);
       }
+      return queryClient.invalidateQueries({ queryKey: queryKeys.screenings.lists() });
     },
   });
   const relevanceMutation = useMutation({
@@ -183,7 +187,7 @@ export function useScreeningActions() {
     }) => reviewResumeRelevance(resumeId, relevance),
     onSuccess: (_result, { screeningId }) => {
       if (screeningId) {
-        invalidateScreening(screeningId);
+        return invalidateScreening(screeningId);
       }
     },
   });

@@ -1,6 +1,8 @@
 import type { UploadProps } from 'antd';
 import { Button, Card, Input, message, Typography, Upload } from 'antd';
 
+import { FileTextOutlined } from '@ant-design/icons';
+
 import {
   JOB_DESCRIPTION_EXTENSIONS,
   MAX_JOB_DESCRIPTION_CHARS,
@@ -52,7 +54,9 @@ export default function JobDescriptionInput({
     <Card className="section-card job-card" variant="borderless">
       {contextHolder}
       <div className="section-heading">
-        <div className="section-number">02</div>
+        <span className="intake-icon" aria-hidden="true">
+          <FileTextOutlined />
+        </span>
         <div>
           <Title level={4}>Job description</Title>
           <Text type="secondary">Use a file or paste the role requirements.</Text>

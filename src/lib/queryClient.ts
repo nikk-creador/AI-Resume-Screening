@@ -8,8 +8,13 @@ export const queryClient = new QueryClient({
       staleTime: 30_000,
       refetchOnWindowFocus: false,
       retry: (failureCount, error) => {
-        if (error instanceof ApiError && error.status === 401) return false;
-        return failureCount < 1;
+        const retryable =
+          !(error instanceof ApiError) ||
+          error.status === 0 ||
+          error.status === 408 ||
+          error.status === 429 ||
+          error.status >= 500;
+        return retryable && failureCount < 1;
       },
     },
   },

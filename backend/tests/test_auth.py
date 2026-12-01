@@ -10,8 +10,16 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend.app.database import Base
-from backend.app.auth import authenticate_user, hash_password, seed_demo_user
-from backend.app.auth import send_auth_email
+from backend.app.auth import (
+    authenticate_user,
+    create_action_token,
+    create_session_token,
+    get_current_user,
+    get_optional_current_user,
+    hash_password,
+    seed_demo_user,
+    send_auth_email,
+)
 from backend.app.main import (
     EmailActionRequest,
     GoogleSignInRequest,
@@ -38,6 +46,30 @@ class GoogleSignInTests(unittest.TestCase):
 
     def tearDown(self):
         self.engine.dispose()
+
+    def test_session_validation_requires_a_current_session_token(self):
+        with Session(self.engine) as db:
+            user = User(
+                id="test-user",
+                full_name="Test Recruiter",
+                email="test@example.com",
+                password_hash=hash_password("local-test-password"),
+                is_verified=True,
+            )
+            db.add(user)
+            db.flush()
+            session_token = create_session_token(user)
+            self.assertEqual(get_current_user(session_token, db).id, user.id)
+            self.assertEqual(get_optional_current_user(session_token, db).id, user.id)
+
+            action_token = create_action_token(user, "verify_email")
+            for token in (action_token, session_token):
+                if token == session_token:
+                    user.session_version += 1
+                with self.assertRaises(HTTPException) as error:
+                    get_current_user(token, db)
+                self.assertEqual(error.exception.status_code, 401)
+                self.assertIsNone(get_optional_current_user(token, db))
 
     def test_password_reset_email_sends_supplied_html_through_sendgrid(self):
         action_url = "https://recruitai.example/reset-password?token=one-time-token"
@@ -187,7 +219,7 @@ class AccountLifecycleTests(unittest.TestCase):
                 reset_password(request, db)
             self.assertEqual(error.exception.status_code, 400)
 
-    def test_login_route_returns_company_list_in_user_payload(self):
+    def test_login_and_logout_preserve_workspace_scope_and_clear_the_cookie(self):
         fd, db_path = tempfile.mkstemp(suffix=".sqlite")
         os.close(fd)
         os.unlink(db_path)
@@ -241,10 +273,20 @@ class AccountLifecycleTests(unittest.TestCase):
                     "/api/auth/login",
                     json={"email": "recruiter@example.com", "password": "correct-horse-battery-staple"},
                 )
-            self.assertEqual(response.status_code, 200)
-            payload = response.json()
-            self.assertIsInstance(payload["user"]["companies"], list)
-            self.assertEqual(len(payload["user"]["companies"]), 1)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(len(response.json()["user"]["companies"]), 1)
+                self.assertEqual(client.get("/api/auth/me").status_code, 200)
+
+                signed_out = client.post("/api/auth/logout")
+                self.assertEqual(signed_out.status_code, 204)
+                self.assertEqual(signed_out.headers["cache-control"], "no-store")
+                self.assertEqual(client.get("/api/auth/me").status_code, 401)
+                self.assertEqual(client.get("/api/screenings").status_code, 401)
+
+                routes = client.get("/openapi.json").json()["paths"]
+                self.assertNotIn("/api/organizations", routes)
+                self.assertNotIn("/api/companies/{company_id}/retention-policy", routes)
+                self.assertIn("/api/invitations/accept", routes)
         finally:
             app.dependency_overrides.clear()
             engine.dispose()

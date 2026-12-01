@@ -2,20 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Form, Input, message, Typography } from 'antd';
 import { Link, useSearchParams } from 'react-router-dom';
 
-import {
-  ArrowRightOutlined,
-  CheckCircleFilled,
-  LockOutlined,
-  MailOutlined,
-  SafetyCertificateOutlined,
-  TeamOutlined,
-} from '@ant-design/icons';
-import { GoogleLogin } from '@react-oauth/google';
+import { CheckCircleFilled, LockOutlined, MailOutlined, TeamOutlined } from '@ant-design/icons';
+import { GoogleLogin, GoogleOAuthProvider } from '@react-oauth/google';
 
+import Brand from '../../../components/layout/Brand';
 import { routes } from '../../../routes/paths';
 import type { AuthActionResponse } from '../../../services/authApi';
 
-const { Paragraph, Text, Title } = Typography;
+const { Paragraph, Title } = Typography;
 
 interface SignInProps {
   mode: AuthMode;
@@ -70,6 +64,7 @@ export default function SignIn({
   const [successMessage, setSuccessMessage] = useState('');
   const [actionUrl, setActionUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [showGoogle, setShowGoogle] = useState(false);
   const [googleButtonWidth, setGoogleButtonWidth] = useState(320);
   const [messageApi, contextHolder] = message.useMessage();
   const googleButtonRef = useRef<HTMLDivElement>(null);
@@ -171,83 +166,19 @@ export default function SignIn({
   };
 
   return (
-    <main className="auth-page">
-      <div className="auth-layout">
-        <section className="auth-showcase" aria-labelledby="showcase-heading">
-          <a className="brand auth-brand" href="#main" aria-label="RecruitAI home">
-            <span className="brand-mark">R</span>
-            <span>
-              Recruit<span className="brand-accent">AI</span>
-            </span>
-          </a>
-          <div className="auth-showcase-copy">
-            <Text className="auth-kicker">
-              <TeamOutlined /> THE RECRUITING WORKSPACE
-            </Text>
-            <Title id="showcase-heading" level={1}>
-              Great teams start with <span>better hiring.</span>
-            </Title>
-            <Paragraph>
-              Bring resumes and role requirements together, so every candidate gets a thoughtful
-              review.
-            </Paragraph>
-          </div>
-          <div className="auth-visual" aria-hidden="true">
-            <div className="auth-visual-orbit auth-visual-orbit-one" />
-            <div className="auth-visual-orbit auth-visual-orbit-two" />
-            <div className="auth-visual-header">
-              <span className="auth-visual-live">
-                <span /> YOUR HIRING DESK
-              </span>
-              <SafetyCertificateOutlined />
-            </div>
-            <div className="auth-candidate-card auth-candidate-main">
-              <div className="auth-candidate-topline">
-                <span className="auth-candidate-avatar">JM</span>
-                <span className="auth-candidate-status">
-                  <CheckCircleFilled /> READY TO REVIEW
-                </span>
-              </div>
-              <Text strong>Jordan Miller</Text>
-              <Text className="auth-candidate-role">Product designer · 4 years experience</Text>
-              <div className="auth-candidate-tags">
-                <span>Product design</span>
-                <span>Research</span>
-                <span>Figma</span>
-              </div>
-            </div>
-            <div className="auth-candidate-card auth-candidate-float">
-              <span className="auth-float-icon">
-                <TeamOutlined />
-              </span>
-              <span>
-                <Text strong>Role match</Text>
-                <Text>Senior product designer</Text>
-              </span>
-              <span className="auth-float-count">08</span>
-            </div>
-            <div className="auth-visual-caption">
-              <span>RESUME</span>
-              <i />
-              <span>ROLE</span>
-              <i />
-              <span>HUMAN REVIEW</span>
-            </div>
-          </div>
-          <Text className="auth-showcase-footer">AI-assisted review. Human-led decisions.</Text>
-        </section>
-
+    <main className={mode === 'signin' ? 'account-page account-page-signin' : 'account-page'}>
+      <header className="site-header site-width">
+        <Brand />
+        <Link to={mode === 'signin' ? routes.register : routes.signIn}>
+          {mode === 'signin' ? 'Create an account' : 'Sign in'}
+        </Link>
+      </header>
+      <div className="account-content">
         <section className="auth-card-wrap" aria-labelledby="signin-heading">
-          <Card className="auth-card" bordered={false}>
+          <Card className="auth-card" variant="borderless">
             {contextHolder}
-            <div className="auth-card-heading">
-              <span className="auth-card-icon">
-                <LockOutlined />
-              </span>
-              <Text className="eyebrow">RECRUITAI ACCOUNT</Text>
-            </div>
-            <Title id="signin-heading" level={2}>
-              {mode === 'signin' && 'Welcome back'}
+            <Title id="signin-heading" level={1}>
+              {mode === 'signin' && 'Sign in'}
               {mode === 'register' && 'Create your account'}
               {mode === 'forgot' && 'Reset your password'}
               {mode === 'verify' && 'Confirm your email'}
@@ -309,22 +240,10 @@ export default function SignIn({
                     autoComplete="current-password"
                     size="large"
                     prefix={<LockOutlined />}
-                    placeholder={demoLogin?.password ?? 'Enter your password'}
+                    placeholder="Enter your password"
                     disabled={busy}
                   />
                 </Form.Item>
-                {demoLogin && (
-                  <Button
-                    className="auth-submit"
-                    size="large"
-                    block
-                    icon={<TeamOutlined />}
-                    loading={busy}
-                    onClick={() => void handleSubmit(demoLogin)}
-                  >
-                    Try demo account
-                  </Button>
-                )}
                 <Button
                   className="auth-submit"
                   type="primary"
@@ -332,8 +251,6 @@ export default function SignIn({
                   size="large"
                   block
                   loading={busy}
-                  icon={!loading && <ArrowRightOutlined />}
-                  iconPlacement="end"
                 >
                   Sign in to your workspace
                 </Button>
@@ -425,8 +342,6 @@ export default function SignIn({
                   size="large"
                   block
                   loading={busy}
-                  icon={!busy && <ArrowRightOutlined />}
-                  iconPlacement="end"
                 >
                   Create account
                 </Button>
@@ -462,8 +377,6 @@ export default function SignIn({
                   size="large"
                   block
                   loading={busy}
-                  icon={!busy && <ArrowRightOutlined />}
-                  iconPlacement="end"
                 >
                   {mode === 'forgot' ? 'Send reset link' : 'Send verification link'}
                 </Button>
@@ -536,16 +449,24 @@ export default function SignIn({
                   size="large"
                   block
                   loading={busy}
-                  icon={!busy && <ArrowRightOutlined />}
-                  iconPlacement="end"
                 >
                   Update password
                 </Button>
               </Form>
             )}
             {mode === 'signin' && (
-              <div className="auth-links">
+              <div className="auth-links auth-signin-links">
                 <Link to={routes.forgotPassword}>Forgot password?</Link>
+                {demoLogin && (
+                  <Button
+                    type="link"
+                    icon={<TeamOutlined />}
+                    loading={busy}
+                    onClick={() => void handleSubmit(demoLogin)}
+                  >
+                    Try demo account
+                  </Button>
+                )}
               </div>
             )}
             {mode === 'register' && (
@@ -567,26 +488,37 @@ export default function SignIn({
                   ref={googleButtonRef}
                   className={`auth-google-button${busy ? ' is-loading' : ''}`}
                 >
-                  <GoogleLogin
-                    theme="outline"
-                    size="large"
-                    shape="rectangular"
-                    text="continue_with"
-                    width={googleButtonWidth}
-                    onSuccess={(credentialResponse) =>
-                      void handleGoogleSuccess(credentialResponse.credential)
-                    }
-                    onError={() => setSubmitError('Could not sign in with Google. Try again.')}
-                  />
+                  {showGoogle ? (
+                    <GoogleOAuthProvider
+                      clientId={
+                        import.meta.env.VITE_GOOGLE_CLIENT_ID ||
+                        '443288765564-ileiomf2qvgvl8t0renuqbtnsjuhnvdf.apps.googleusercontent.com'
+                      }
+                    >
+                      <GoogleLogin
+                        theme="outline"
+                        size="large"
+                        shape="rectangular"
+                        text="continue_with"
+                        width={googleButtonWidth}
+                        onSuccess={(credentialResponse) =>
+                          void handleGoogleSuccess(credentialResponse.credential)
+                        }
+                        onError={() => setSubmitError('Could not sign in with Google. Try again.')}
+                      />
+                    </GoogleOAuthProvider>
+                  ) : (
+                    <Button block disabled={busy} onClick={() => setShowGoogle(true)}>
+                      Continue with Google
+                    </Button>
+                  )}
                 </div>
               </div>
             )}
             <div className="auth-security-note">
-              <SafetyCertificateOutlined />
-              <span>Private, secure sign-in</span>
+              <Link to={routes.privacy}>Privacy notice</Link>
             </div>
           </Card>
-          <Text className="auth-footer">RecruitAI · Resume screening workspace</Text>
         </section>
       </div>
     </main>

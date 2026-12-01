@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
+import { App as AntApp } from 'antd';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import {
+  clearSession,
   useCurrentUser,
   useGoogleSignIn,
   useRegister,
@@ -14,7 +16,6 @@ import {
 import { queryClient } from './lib/queryClient';
 import AppRouter from './routes/AppRouter';
 import { routes } from './routes/paths';
-import { queryKeys } from './services/api/queryKeys';
 import type { AuthActionResponse } from './services/authApi';
 import { getErrorMessage } from './utils/errors';
 
@@ -30,13 +31,11 @@ export default function App() {
   const requestPasswordResetMutation = useRequestPasswordReset();
   const resetPasswordMutation = useResetPassword();
   const [authError, setAuthError] = useState('');
+  const { message } = AntApp.useApp();
 
   useEffect(() => {
     const handleUnauthorized = () => {
-      queryClient.setQueryData(queryKeys.auth.currentUser, null);
-      queryClient.removeQueries({ queryKey: queryKeys.screenings.root });
-      queryClient.removeQueries({ queryKey: queryKeys.organization.root });
-      queryClient.removeQueries({ queryKey: queryKeys.invitations.root });
+      void clearSession(queryClient);
       setAuthError('Your session has expired. Sign in again.');
       if (location.pathname !== routes.signIn) {
         navigate(routes.signIn, { replace: true, state: { from: location } });
@@ -61,6 +60,9 @@ export default function App() {
     <AppRouter
       user={currentUser.data ?? null}
       checkingSession={currentUser.isPending}
+      sessionError={currentUser.isError && !currentUser.data}
+      retryingSession={currentUser.isFetching}
+      onRetrySession={() => void currentUser.refetch()}
       signingIn={signInMutation.isPending || googleSignInMutation.isPending}
       authError={
         authError ||
@@ -81,8 +83,18 @@ export default function App() {
           'Could not sign in with Google. Try again.',
         ).then(() => undefined)
       }
+      signingOut={signOutMutation.isPending}
       onSignOut={() => {
-        void runAuthAction(() => signOutMutation.mutateAsync(), 'Could not sign out. Try again.');
+        if (signOutMutation.isPending) return;
+        signOutMutation.mutate(undefined, {
+          onSuccess: () => {
+            setAuthError('');
+            navigate(routes.signIn, { replace: true, state: null });
+          },
+          onError: (error) => {
+            void message.error(getErrorMessage(error, 'Could not sign out. Try again.'));
+          },
+        });
       }}
       onRegister={(fullName, email, password): Promise<AuthActionResponse> =>
         runAuthAction(

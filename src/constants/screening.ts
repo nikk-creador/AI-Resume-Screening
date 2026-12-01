@@ -6,3 +6,8 @@ export const RESUME_EXTENSIONS = ['pdf', 'docx', 'png', 'jpg', 'jpeg', 'tif', 't
 export const JOB_DESCRIPTION_EXTENSIONS = ['pdf', 'docx', 'txt'];
 export const RESUME_UPLOAD_BATCH_SIZE = 10;
 export const MAX_EVALUATION_CRITERIA = 20;
+
+export const SCREENING_TAB_LABELS = {
+  setup: 'Role setup',
+  candidates: 'Candidates',
+} as const;

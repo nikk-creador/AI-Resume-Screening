@@ -49,9 +49,11 @@ export default function InterviewQuestionPanel({
     () => resumes.filter((resume) => resume.id && resume.evaluation?.status === 'completed'),
     [resumes],
   );
-  const [selectedResumeId, setSelectedResumeId] = useState<string | undefined>(
-    completedResumes[0]?.id ?? undefined,
-  );
+  const [preferredResumeId, setPreferredResumeId] = useState<string>();
+  const selectedResumeId =
+    completedResumes.find((resume) => resume.id === preferredResumeId)?.id ??
+    completedResumes[0]?.id ??
+    undefined;
   const [messageApi, contextHolder] = message.useMessage();
   const questionsQuery = useQuery({
     queryKey: queryKeys.interviewQuestions(selectedResumeId ?? ''),
@@ -66,16 +68,6 @@ export default function InterviewQuestionPanel({
       );
     }
   }, [messageApi, open, questionsQuery.error]);
-
-  useEffect(() => {
-    if (
-      open &&
-      completedResumes.length > 0 &&
-      !completedResumes.some((resume) => resume.id === selectedResumeId)
-    ) {
-      setSelectedResumeId(completedResumes[0].id ?? undefined);
-    }
-  }, [completedResumes, open, selectedResumeId]);
 
   return (
     <Modal
@@ -114,7 +106,7 @@ export default function InterviewQuestionPanel({
               label: `${displayName(resume.name)} · ${resume.evaluation?.score ?? '—'}/100`,
             }))}
             placeholder="Choose a completed candidate"
-            onChange={setSelectedResumeId}
+            onChange={setPreferredResumeId}
             style={{ width: '100%' }}
           />
         </div>

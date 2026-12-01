@@ -2,49 +2,29 @@ import type { ReactNode } from 'react';
 
 import AppHeader from '../components/layout/AppHeader';
 import type { AuthUser } from '../types/auth';
-import type { CompanyAccess } from '../types/organization';
 
 interface WorkspaceShellProps {
   user: AuthUser;
-  companies: CompanyAccess[];
-  activeCompany: CompanyAccess;
-  onSelectCompany: (companyId: string) => void;
-  onCompanyCreated: (company: CompanyAccess) => void;
-  onCompanyArchived: (companyId: string) => void;
-  onCompanyRestored: () => Promise<void>;
   notificationHolder: ReactNode;
-  onShowScreenings: () => void;
+  signingOut: boolean;
   onSignOut: () => void;
   children: ReactNode;
 }
 
 export default function WorkspaceShell({
   user,
-  companies,
-  activeCompany,
-  onSelectCompany,
-  onCompanyCreated,
-  onCompanyArchived,
-  onCompanyRestored,
   notificationHolder,
-  onShowScreenings,
+  signingOut,
   onSignOut,
   children,
 }: WorkspaceShellProps) {
   return (
     <div className="app-shell">
+      <a className="workspace-skip-link" href="#main">
+        Skip to content
+      </a>
       {notificationHolder}
-      <AppHeader
-        user={user}
-        companies={companies}
-        activeCompany={activeCompany}
-        onSelectCompany={onSelectCompany}
-        onCompanyCreated={onCompanyCreated}
-        onCompanyArchived={onCompanyArchived}
-        onCompanyRestored={onCompanyRestored}
-        onShowScreenings={onShowScreenings}
-        onSignOut={onSignOut}
-      />
+      <AppHeader user={user} signingOut={signingOut} onSignOut={onSignOut} />
       <div className="workspace-content">{children}</div>
     </div>
   );

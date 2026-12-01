@@ -11,7 +11,7 @@ export default function NotFoundPage({ isAuthenticated }: NotFoundPageProps) {
   const navigate = useNavigate();
 
   return (
-    <main id="main" className="main-content">
+    <main id="main" tabIndex={-1} className="main-content">
       <Result
         status="404"
         title="Page not found"
