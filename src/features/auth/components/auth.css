@@ -59,6 +59,158 @@ main.account-page .auth-card.ant-card {
   display: none;
 }
 
+.account-page-register {
+  display: grid;
+  grid-template-rows: auto 1fr;
+}
+
+.account-page-register .account-header {
+  min-height: 60px;
+}
+
+main.account-page-register .account-content {
+  width: min(1080px, calc(100% - 32px));
+  align-items: center;
+  margin-inline: auto;
+  padding: clamp(14px, 3svh, 32px) 0;
+}
+
+.account-page-register .auth-card-wrap {
+  width: min(100%, 630px);
+}
+
+.account-page-register .auth-card .ant-card-body {
+  padding: clamp(16px, 3vw, 30px);
+}
+
+.account-page-register .auth-description {
+  margin-bottom: 16px;
+  font-size: 14px;
+}
+
+.register-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 14px;
+}
+
+.account-page-register .auth-card .ant-form-item {
+  margin-bottom: 12px;
+}
+
+.account-page-register .auth-card .ant-form-item-label {
+  padding-bottom: 4px;
+}
+
+.account-page-register .auth-card .auth-submit {
+  min-height: 42px;
+  margin-top: 0;
+}
+
+.account-terms-field .ant-checkbox-wrapper {
+  align-items: flex-start;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.account-terms-field .ant-checkbox {
+  margin-top: 2px;
+}
+
+.account-terms-field a {
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.account-page-register .account-terms-field {
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-pale);
+  border-radius: 9px;
+  background: var(--color-primary-surface-hover);
+}
+
+.account-page-register .auth-google-section {
+  margin-top: 10px;
+}
+
+.account-page-register .auth-divider {
+  margin-block: 8px;
+}
+
+.account-page-register .auth-google-button .ant-btn {
+  width: 100%;
+}
+
+.register-intro {
+  display: none;
+}
+
+@media (min-width: 850px) {
+  main.account-page-register .account-content {
+    grid-template-columns: minmax(0, 0.74fr) minmax(0, 1fr);
+    gap: clamp(18px, 4vw, 46px);
+  }
+
+  .register-intro {
+    position: relative;
+    display: grid;
+    min-width: 0;
+    gap: 14px;
+    padding: clamp(24px, 4vw, 44px);
+    overflow: hidden;
+    border-radius: 16px;
+    background: linear-gradient(140deg, var(--color-auth-panel), var(--color-auth-panel-deep));
+    color: var(--color-auth-panel-text);
+  }
+
+  .register-intro-icon {
+    display: grid;
+    width: 46px;
+    height: 46px;
+    place-items: center;
+    border: 1px solid color-mix(in srgb, currentcolor 35%, var(--color-transparent));
+    border-radius: 10px;
+    font-size: 21px;
+  }
+
+  .register-intro p {
+    margin: 0;
+    line-height: 1.5;
+  }
+
+  .register-intro .register-intro-title {
+    font-family: 'Space Grotesk Variable', sans-serif;
+    font-size: clamp(30px, 3.7vw, 48px);
+    font-weight: 650;
+    letter-spacing: -0.05em;
+    line-height: 1.05;
+    text-wrap: balance;
+  }
+
+  .register-intro .register-intro-next {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-top: 8px;
+    padding-top: 14px;
+    border-top: 1px solid color-mix(in srgb, currentcolor 28%, var(--color-transparent));
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 515px) {
+  .register-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .account-page-register .auth-card .ant-input-affix-wrapper {
+    min-height: 40px;
+    padding-block: 4px;
+  }
+}
+
 @media (min-width: 880px) {
   main.account-page-signin .account-content {
     width: min(1060px, calc(100% - 64px));
@@ -137,6 +289,10 @@ main.account-page .auth-card.ant-card {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .register-intro {
+    animation: account-reveal 340ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  }
+
   .account-page-signin .account-intro,
   .account-page .auth-card .auth-feedback {
     animation: account-reveal 260ms cubic-bezier(0.2, 0.7, 0.2, 1) both;

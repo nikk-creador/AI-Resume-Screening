@@ -32,7 +32,10 @@ export async function registerAccount(
 ): Promise<AuthActionResponse> {
   return apiRequest<AuthActionResponse>(
     '/api/auth/register',
-    { method: 'POST', body: JSON.stringify({ full_name: fullName, email, password, accepted_terms: acceptedTerms }) },
+    {
+      method: 'POST',
+      body: JSON.stringify({ full_name: fullName, email, password, accepted_terms: acceptedTerms }),
+    },
     { timeoutMs: API_TIMEOUT_MS, notifyUnauthorized: false },
   );
 }
@@ -89,7 +92,13 @@ export async function signIn(email: string, password: string): Promise<AuthUser>
   return applyCompanyPreference(response.user);
 }
 
-export async function signInWithGoogle({ credential, acceptedTerms }: { credential: string; acceptedTerms: boolean }): Promise<AuthUser> {
+export async function signInWithGoogle({
+  credential,
+  acceptedTerms,
+}: {
+  credential: string;
+  acceptedTerms: boolean;
+}): Promise<AuthUser> {
   const response = await apiRequest<AuthResponse | null>(
     '/api/auth/google',
     { method: 'POST', body: JSON.stringify({ credential, accepted_terms: acceptedTerms }) },

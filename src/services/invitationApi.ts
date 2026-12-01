@@ -17,6 +17,7 @@ export async function acceptInvitation(
   token: string,
   password?: string,
   fullName?: string,
+  acceptedTerms?: boolean,
 ): Promise<{ user: AuthUser }> {
   return apiRequest('/api/invitations/accept', {
     method: 'POST',
@@ -24,6 +25,7 @@ export async function acceptInvitation(
       token,
       ...(password ? { password } : {}),
       ...(fullName ? { full_name: fullName } : {}),
+      accepted_terms: acceptedTerms === true,
     }),
   });
 }

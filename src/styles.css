@@ -338,10 +338,6 @@ section.section-card.criteria-card {
   background: var(--color-surface);
   box-shadow: 0 3px 12px var(--color-surface-shadow);
 }
-.screenings-list-content .ant-table-container {
-  overflow: hidden;
-  border-radius: 15px 15px 0 0;
-}
 .screenings-list-content .ant-pagination {
   padding-inline: 14px;
 }
@@ -1514,6 +1510,20 @@ section.section-card.results-card {
 :where(a, button):focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 3px;
+}
+
+:where(main, section, .screening-setup-content)[tabindex='-1']:focus {
+  outline: none;
+}
+
+.ant-table-wrapper :is(.ant-table-content, .ant-table-body):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.screenings-list-content .ant-table-thead > tr:first-child > th {
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
 }
 
 .brand {

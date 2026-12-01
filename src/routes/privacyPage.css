@@ -81,6 +81,11 @@
   min-width: 0;
 }
 
+.terms-page-article {
+  max-width: 720px;
+  padding-top: 24px;
+}
+
 .privacy-page-section {
   padding-block: 24px 26px;
   border-top: 1px solid var(--color-border);

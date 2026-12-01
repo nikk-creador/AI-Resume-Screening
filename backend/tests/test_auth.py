@@ -36,7 +36,7 @@ from backend.app.main import (
     reset_password,
     verify_account,
 )
-from backend.app.models import Company, CompanyMembership, Organization, OrganizationMembership, User
+from backend.app.models import AccountPolicyAcceptance, Company, CompanyMembership, Organization, OrganizationMembership, User
 
 
 class GoogleSignInTests(unittest.TestCase):
@@ -105,8 +105,14 @@ class GoogleSignInTests(unittest.TestCase):
             "backend.app.main.verify_google_credential", return_value=claims
         ):
             response = Response()
+            credential = "verified-google-token"
+            with self.assertRaises(HTTPException) as error:
+                google_login(GoogleSignInRequest(credential=credential), response, db)
+            self.assertEqual(error.exception.status_code, 422)
+            self.assertNotIn("set-cookie", response.headers)
+            self.assertIsNone(db.scalar(select(User).where(User.email == "recruiter@example.com")))
             result = google_login(
-                GoogleSignInRequest(credential="verified-google-token"), response, db
+                GoogleSignInRequest(credential=credential, accepted_terms=True), response, db
             )
 
             user = db.scalar(select(User).where(User.email == "recruiter@example.com"))
@@ -115,6 +121,9 @@ class GoogleSignInTests(unittest.TestCase):
             self.assertEqual(result["user"]["full_name"], "Example Recruiter")
             self.assertIn("recruitai_session=", response.headers["set-cookie"])
             self.assertIn("httponly", response.headers["set-cookie"].lower())
+            self.assertIsNotNone(db.get(AccountPolicyAcceptance, user.id))
+            returning = google_login(GoogleSignInRequest(credential=credential), Response(), db)
+            self.assertEqual(returning["user"]["id"], user.id)
 
     def test_google_identity_with_unverified_email_is_rejected(self):
         claims = {"email": "recruiter@example.com", "email_verified": False}
@@ -170,17 +179,22 @@ class AccountLifecycleTests(unittest.TestCase):
         with Session(self.engine) as db, patch(
             "backend.app.main.APP_ENV", "development"
         ), patch("backend.app.main.send_auth_email", return_value=False):
+            payload = RegisterRequest(
+                full_name="New Recruiter",
+                email="Recruiter@Example.com",
+                password="correct-horse-battery-staple",
+            )
+            with self.assertRaises(HTTPException) as missing_terms:
+                register_account(payload, db)
+            self.assertEqual(missing_terms.exception.status_code, 422)
+            self.assertIsNone(db.scalar(select(User).where(User.email == "recruiter@example.com")))
             result = register_account(
-                RegisterRequest(
-                    full_name="New Recruiter",
-                    email="Recruiter@Example.com",
-                    password="correct-horse-battery-staple",
-                ),
-                db,
+                payload.model_copy(update={"accepted_terms": True}), db
             )
             user = db.scalar(select(User).where(User.email == "recruiter@example.com"))
             self.assertIsNotNone(user)
             self.assertFalse(user.is_verified)
+            self.assertIsNotNone(db.get(AccountPolicyAcceptance, user.id))
             with self.assertRaises(HTTPException) as error:
                 login(LoginRequest(email=user.email, password="correct-horse-battery-staple"), Response(), db)
             self.assertEqual(error.exception.status_code, 403)

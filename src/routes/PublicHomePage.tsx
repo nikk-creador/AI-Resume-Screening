@@ -471,6 +471,7 @@ export default function PublicHomePage() {
         <Brand />
         <span>© {year} RecruitAI</span>
         <Link to={routes.privacy}>Privacy</Link>
+        <Link to={routes.terms}>Terms of Use</Link>
         <Link to={routes.register}>Create an account</Link>
       </footer>
     </div>

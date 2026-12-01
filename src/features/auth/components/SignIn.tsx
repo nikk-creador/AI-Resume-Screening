@@ -30,7 +30,12 @@ interface SignInProps {
   onClearError: () => void;
   onSubmit: (email: string, password: string) => Promise<void>;
   onGoogleSignIn: (credential: string, acceptedTerms: boolean) => Promise<void>;
-  onRegister: (fullName: string, email: string, password: string, acceptedTerms: boolean) => Promise<AuthActionResponse>;
+  onRegister: (
+    fullName: string,
+    email: string,
+    password: string,
+    acceptedTerms: boolean,
+  ) => Promise<AuthActionResponse>;
   onVerifyEmail: (token: string) => Promise<AuthActionResponse>;
   onRequestPasswordReset: (email: string) => Promise<AuthActionResponse>;
   onResetPassword: (token: string, password: string) => Promise<AuthActionResponse>;
@@ -137,7 +142,12 @@ export default function SignIn({
 
   const handleRegister = (values: RegistrationFormValues) =>
     runAction(() =>
-      onRegister(values.fullName.trim(), values.email.trim().toLowerCase(), values.password, values.acceptedTerms),
+      onRegister(
+        values.fullName.trim(),
+        values.email.trim().toLowerCase(),
+        values.password,
+        values.acceptedTerms,
+      ),
     );
 
   const handleEmailRequest = (values: EmailFormValues) => {
@@ -165,7 +175,8 @@ export default function SignIn({
     setSubmitError('');
     onClearError();
     try {
-      const acceptedTerms = mode === 'register' && registrationForm.getFieldValue('acceptedTerms') === true;
+      const acceptedTerms =
+        mode === 'register' && registrationForm.getFieldValue('acceptedTerms') === true;
       if (mode === 'register' && !acceptedTerms) return;
       await onGoogleSignIn(credential, acceptedTerms);
     } catch (signInError: unknown) {
@@ -202,7 +213,9 @@ export default function SignIn({
       <div className="account-content">
         {mode === 'register' && (
           <aside className="register-intro">
-            <span className="register-intro-icon"><ProfileOutlined aria-hidden="true" /></span>
+            <span className="register-intro-icon">
+              <ProfileOutlined aria-hidden="true" />
+            </span>
             <p className="register-intro-title">Give every role a clear starting point.</p>
             <p>Build a screening around the skills and evidence that matter to your hiring team.</p>
             <p className="register-intro-next">
@@ -323,78 +336,78 @@ export default function SignIn({
                 }}
               >
                 <div className="register-fields">
-                <Form.Item
-                  label="Full name"
-                  name="fullName"
-                  rules={[
-                    { required: true, message: 'Enter your name.' },
-                    { min: 2, max: 120, message: 'Use 2 to 120 characters.' },
-                  ]}
-                >
-                  <Input
-                    autoComplete="name"
-                    size="large"
-                    prefix={<TeamOutlined />}
-                    placeholder="Your name"
-                    disabled={busy}
-                  />
-                </Form.Item>
-                <Form.Item
-                  label="Work email"
-                  name="email"
-                  rules={[
-                    { required: true, message: 'Enter your email address.' },
-                    { type: 'email', message: 'Enter a valid email address.' },
-                  ]}
-                >
-                  <Input
-                    type="email"
-                    autoComplete="email"
-                    size="large"
-                    prefix={<MailOutlined />}
-                    placeholder="you@company.com"
-                    disabled={busy}
-                  />
-                </Form.Item>
-                <Form.Item
-                  label="Password"
-                  name="password"
-                  rules={[
-                    { required: true, message: 'Create a password.' },
-                    { min: 12, max: 256, message: 'Use 12 to 256 characters.' },
-                  ]}
-                >
-                  <Input.Password
-                    autoComplete="new-password"
-                    size="large"
-                    prefix={<LockOutlined />}
-                    placeholder="At least 12 characters"
-                    disabled={busy}
-                  />
-                </Form.Item>
-                <Form.Item
-                  label="Confirm password"
-                  name="confirmPassword"
-                  dependencies={['password']}
-                  rules={[
-                    { required: true, message: 'Confirm your password.' },
-                    ({ getFieldValue }) => ({
-                      validator(_, value: string) {
-                        return !value || getFieldValue('password') === value
-                          ? Promise.resolve()
-                          : Promise.reject(new Error('Passwords do not match.'));
-                      },
-                    }),
-                  ]}
-                >
-                  <Input.Password
-                    autoComplete="new-password"
-                    size="large"
-                    prefix={<LockOutlined />}
-                    placeholder="Enter it again"
-                    disabled={busy}
-                  />
-                </Form.Item>
+                  <Form.Item
+                    label="Full name"
+                    name="fullName"
+                    rules={[
+                      { required: true, message: 'Enter your name.' },
+                      { min: 2, max: 120, message: 'Use 2 to 120 characters.' },
+                    ]}
+                  >
+                    <Input
+                      autoComplete="name"
+                      size="large"
+                      prefix={<TeamOutlined />}
+                      placeholder="Your name"
+                      disabled={busy}
+                    />
+                  </Form.Item>
+                  <Form.Item
+                    label="Work email"
+                    name="email"
+                    rules={[
+                      { required: true, message: 'Enter your email address.' },
+                      { type: 'email', message: 'Enter a valid email address.' },
+                    ]}
+                  >
+                    <Input
+                      type="email"
+                      autoComplete="email"
+                      size="large"
+                      prefix={<MailOutlined />}
+                      placeholder="you@company.com"
+                      disabled={busy}
+                    />
+                  </Form.Item>
+                  <Form.Item
+                    label="Password"
+                    name="password"
+                    rules={[
+                      { required: true, message: 'Create a password.' },
+                      { min: 12, max: 256, message: 'Use 12 to 256 characters.' },
+                    ]}
+                  >
+                    <Input.Password
+                      autoComplete="new-password"
+                      size="large"
+                      prefix={<LockOutlined />}
+                      placeholder="At least 12 characters"
+                      disabled={busy}
+                    />
+                  </Form.Item>
+                  <Form.Item
+                    label="Confirm password"
+                    name="confirmPassword"
+                    dependencies={['password']}
+                    rules={[
+                      { required: true, message: 'Confirm your password.' },
+                      ({ getFieldValue }) => ({
+                        validator(_, value: string) {
+                          return !value || getFieldValue('password') === value
+                            ? Promise.resolve()
+                            : Promise.reject(new Error('Passwords do not match.'));
+                        },
+                      }),
+                    ]}
+                  >
+                    <Input.Password
+                      autoComplete="new-password"
+                      size="large"
+                      prefix={<LockOutlined />}
+                      placeholder="Enter it again"
+                      disabled={busy}
+                    />
+                  </Form.Item>
                 </div>
                 <AccountTermsField disabled={busy} />
                 <Button

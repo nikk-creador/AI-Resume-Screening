@@ -52,10 +52,10 @@ export default function PrivacyPage() {
           <article className="privacy-page-article">
             <PrivacySection id="information">
               <p>
-                RecruitAI handles account names, email addresses, sign-in information, job
-                descriptions, résumé files and extracted text, screening results, and reviewer
-                feedback. Recruiters upload candidate information on behalf of their hiring
-                organization.
+                RecruitAI handles account names, email addresses, sign-in information, account
+                policy acknowledgments, job descriptions, résumé files and extracted text, screening
+                results, and reviewer feedback. Recruiters upload candidate information on behalf of
+                their hiring organization.
               </p>
             </PrivacySection>
 

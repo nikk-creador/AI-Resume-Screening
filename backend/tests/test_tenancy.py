@@ -22,6 +22,7 @@ from backend.app.main import (
     UpdateScreeningRequest,
 )
 from backend.app.models import (
+    AccountPolicyAcceptance,
     AuditLog,
     Company,
     CompanyInvitation,
@@ -209,16 +210,26 @@ class OrganizationTenancyTests(unittest.TestCase):
             self.assertEqual(invite_details["company_name"], company.name)
             self.assertTrue(invite_details["permissions"]["edit"])
 
+            with self.assertRaises(HTTPException) as error:
+                accept_company_invitation(
+                    AcceptCompanyInvitationRequest(token=token, full_name="New Member", password="new-member-password-123"),
+                    Response(),
+                    db,
+                )
+            self.assertEqual(error.exception.status_code, 422)
+
             result = accept_company_invitation(
                 AcceptCompanyInvitationRequest(
                     token=token,
                     full_name="New Member",
                     password="new-member-password-123",
+                    accepted_terms=True,
                 ),
                 Response(),
                 db,
             )
             member = db.scalar(select(User).where(User.email == "new.member@example.com"))
+            self.assertIsNotNone(db.get(AccountPolicyAcceptance, member.id))
             membership = db.scalar(
                 select(CompanyMembership).where(
                     CompanyMembership.company_id == company.id,

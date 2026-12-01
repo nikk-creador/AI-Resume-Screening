@@ -12,11 +12,13 @@ import { queryKeys } from '../../../services/api/queryKeys';
 import { acceptInvitation, loadInvitation } from '../../../services/invitationApi';
 import type { AuthUser } from '../../../types/auth';
 import { getErrorMessage } from '../../../utils/errors';
+import AccountTermsField from '../../auth/components/AccountTermsField';
 
 interface InvitationFormValues {
   full_name?: string;
   password?: string;
   confirm_password?: string;
+  acceptedTerms?: boolean;
 }
 
 export default function AcceptInvitationPage({ user }: { user: AuthUser | null }) {
@@ -33,7 +35,7 @@ export default function AcceptInvitationPage({ user }: { user: AuthUser | null }
   });
   const acceptMutation = useMutation({
     mutationFn: (values: InvitationFormValues) =>
-      acceptInvitation(token, values.password, values.full_name?.trim()),
+      acceptInvitation(token, values.password, values.full_name?.trim(), values.acceptedTerms),
     onSuccess: ({ user }) => {
       const invitedCompanyId = invitationQuery.data?.company_id;
       if (!invitedCompanyId) return;
@@ -147,6 +149,7 @@ export default function AcceptInvitationPage({ user }: { user: AuthUser | null }
             >
               <Input.Password autoComplete="new-password" />
             </Form.Item>
+            <AccountTermsField disabled={acceptMutation.isPending} />
           </>
         )}
         <Button type="primary" htmlType="submit" loading={acceptMutation.isPending} block>

@@ -26,7 +26,12 @@ interface AppRouterProps {
   onGoogleSignIn: (credential: string, acceptedTerms: boolean) => Promise<void>;
   signingOut: boolean;
   onSignOut: () => void;
-  onRegister: (fullName: string, email: string, password: string, acceptedTerms: boolean) => Promise<AuthActionResponse>;
+  onRegister: (
+    fullName: string,
+    email: string,
+    password: string,
+    acceptedTerms: boolean,
+  ) => Promise<AuthActionResponse>;
   onVerifyEmail: (token: string) => Promise<AuthActionResponse>;
   onRequestPasswordReset: (email: string) => Promise<AuthActionResponse>;
   onResetPassword: (token: string, password: string) => Promise<AuthActionResponse>;
