@@ -68,11 +68,13 @@ export const useRegister = () =>
       fullName,
       email,
       password,
+      acceptedTerms,
     }: {
       fullName: string;
       email: string;
       password: string;
-    }) => registerAccount(fullName, email, password),
+      acceptedTerms: boolean;
+    }) => registerAccount(fullName, email, password, acceptedTerms),
   });
 export const useVerifyEmail = () => useMutation({ mutationFn: completeEmailVerification });
 export const useRequestPasswordReset = () => useMutation({ mutationFn: requestPasswordReset });

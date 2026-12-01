@@ -1,7 +1,7 @@
 import type { UploadProps } from 'antd';
 import { Button, Card, Input, message, Typography, Upload } from 'antd';
 
-import { FileTextOutlined } from '@ant-design/icons';
+import { FileTextOutlined, UploadOutlined } from '@ant-design/icons';
 
 import {
   JOB_DESCRIPTION_EXTENSIONS,
@@ -58,21 +58,26 @@ export default function JobDescriptionInput({
           <FileTextOutlined />
         </span>
         <div>
-          <Title level={4}>Job description</Title>
-          <Text type="secondary">Use a file or paste the role requirements.</Text>
+          <Title level={2}>Job description</Title>
+          <Text type="secondary">
+            {disabled
+              ? 'Role requirements for this screening.'
+              : 'Upload a file or paste the role requirements.'}
+          </Text>
         </div>
       </div>
-      <Upload
-        accept={JOB_DESCRIPTION_EXTENSIONS.map((extension) => `.${extension}`).join(',')}
-        maxCount={1}
-        showUploadList={false}
-        disabled={disabled}
-        beforeUpload={onFile}
-      >
-        <Button className="job-upload-button">
-          {jobFile ? 'Replace job description' : 'Upload a file'}
-        </Button>
-      </Upload>
+      {!disabled && (
+        <Upload
+          accept={JOB_DESCRIPTION_EXTENSIONS.map((extension) => `.${extension}`).join(',')}
+          maxCount={1}
+          showUploadList={false}
+          beforeUpload={onFile}
+        >
+          <Button className="job-upload-button" icon={<UploadOutlined />}>
+            {jobFile ? 'Replace job description' : 'Upload a file'}
+          </Button>
+        </Upload>
+      )}
       {jobFile && (
         <div className="job-file-row">
           <span className="file-type">{jobFile.name.split('.').pop()?.toUpperCase()}</span>
@@ -91,29 +96,36 @@ export default function JobDescriptionInput({
           )}
         </div>
       )}
-      <div className="or-divider">
-        <span>OR PASTE DESCRIPTION</span>
-      </div>
-      <Input.TextArea
-        value={jobText}
-        onChange={(event) => {
-          onTextChange(event.target.value);
-        }}
-        placeholder="Include the role summary, key responsibilities, and required skills…"
-        disabled={disabled}
-        autoSize={{ minRows: 5, maxRows: 9 }}
-        maxLength={MAX_JOB_DESCRIPTION_CHARS}
-        showCount
-        aria-label="Job description text"
-      />
-      <div className="job-description-meta">
-        <Text type="secondary">
-          {textIsShort
-            ? `Add ${MIN_JOB_DESCRIPTION_WORDS - wordCount} more words to reach the ${MIN_JOB_DESCRIPTION_WORDS}-word minimum.`
-            : `Minimum ${MIN_JOB_DESCRIPTION_WORDS} words${jobText.trim() ? ` · ${wordCount} entered` : ''}.`}
-        </Text>
-        <Text type="secondary">Avoid unnecessary personal information.</Text>
-      </div>
+      {!disabled && (
+        <div className="or-divider">
+          <span>Or paste the description</span>
+        </div>
+      )}
+      {(!disabled || jobText) && (
+        <Input.TextArea
+          value={jobText}
+          onChange={(event) => {
+            onTextChange(event.target.value);
+          }}
+          placeholder="Include the role summary, key responsibilities, and required skills…"
+          readOnly={disabled}
+          autoSize={{ minRows: 5, maxRows: 9 }}
+          maxLength={MAX_JOB_DESCRIPTION_CHARS}
+          showCount={!disabled}
+          aria-label="Job description text"
+          aria-describedby={disabled ? undefined : 'job-description-instructions'}
+        />
+      )}
+      {!disabled && (
+        <div className="job-description-meta" id="job-description-instructions">
+          <Text type="secondary">
+            {textIsShort
+              ? `Add ${MIN_JOB_DESCRIPTION_WORDS - wordCount} more words to reach the ${MIN_JOB_DESCRIPTION_WORDS}-word minimum.`
+              : `Minimum ${MIN_JOB_DESCRIPTION_WORDS} words${jobText.trim() ? ` · ${wordCount} entered` : ''}.`}
+          </Text>
+          <Text type="secondary">Avoid unnecessary personal information.</Text>
+        </div>
+      )}
     </Card>
   );
 }

@@ -1,32 +1,38 @@
-import { Button, Result, Space } from 'antd';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+
+import { FileSearchOutlined } from '@ant-design/icons';
 
 import { routes } from './paths';
+import StatusPage from '../components/layout/StatusPage';
 
 interface NotFoundPageProps {
   isAuthenticated: boolean;
 }
 
 export default function NotFoundPage({ isAuthenticated }: NotFoundPageProps) {
-  const navigate = useNavigate();
-
   return (
-    <main id="main" tabIndex={-1} className="main-content">
-      <Result
-        status="404"
-        title="Page not found"
-        subTitle="The page you requested does not exist or may have moved."
-        extra={
-          <Space wrap>
-            <Button type="primary" onClick={() => navigate(routes.home, { replace: true })}>
-              Go to workspace
-            </Button>
-            {!isAuthenticated && (
-              <Button onClick={() => navigate(routes.signIn, { replace: true })}>Sign in</Button>
-            )}
-          </Space>
-        }
-      />
-    </main>
+    <StatusPage
+      inWorkspace={isAuthenticated}
+      icon={<FileSearchOutlined />}
+      title="Page not found"
+      description="The page you requested may have moved or been removed."
+    >
+      <div className="status-page-actions">
+        {isAuthenticated ? (
+          <Link to={routes.screenings} replace>
+            Back to screenings
+          </Link>
+        ) : (
+          <>
+            <Link to={routes.publicHome} replace>
+              Go to the welcome page
+            </Link>
+            <Link to={routes.signIn} replace>
+              Sign in
+            </Link>
+          </>
+        )}
+      </div>
+    </StatusPage>
   );
 }

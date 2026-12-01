@@ -12,6 +12,7 @@ import App from './App';
 import '@fontsource-variable/dm-sans/wght.css';
 import '@fontsource-variable/space-grotesk/wght.css';
 import './styles.css';
+import './features/screening/workspace.css';
 
 for (const [name, value] of Object.entries(COLORS)) {
   const tokenName = name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);

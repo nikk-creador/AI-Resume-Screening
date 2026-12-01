@@ -143,6 +143,7 @@ export default function WorkspaceLayout({
     archivedAt,
   } = draft;
   const resumesRef = useRef<ResumeRow[]>(resumes);
+  const setupPanelRef = useRef<HTMLDivElement>(null);
   const saveInProgressRef = useRef(false);
   const location = useLocation();
   const isNewScreeningRoute = location.pathname === routes.newScreening;
@@ -613,7 +614,7 @@ export default function WorkspaceLayout({
                   <ArrowLeftOutlined aria-hidden="true" />
                   All screenings
                 </Link>
-                <div className="page-heading">
+                <header className="page-heading">
                   <div>
                     <Title level={1}>
                       {screeningId ? screeningName || 'Resume screening' : 'New screening'}
@@ -641,9 +642,11 @@ export default function WorkspaceLayout({
                           : 'Start screening'}
                     </Button>
                   ) : screeningId ? (
-                    <div className="step-indicator">{archivedAt ? 'Archived' : 'Saved'}</div>
+                    <span className="step-indicator" data-archived={Boolean(archivedAt)}>
+                      {archivedAt ? 'Archived' : 'Saved'}
+                    </span>
                   ) : null}
-                </div>
+                </header>
 
                 {archivedAt && (
                   <Alert
@@ -664,17 +667,31 @@ export default function WorkspaceLayout({
                     {
                       key: 'setup',
                       label: SCREENING_TAB_LABELS.setup,
-                      forceRender: true,
                       children: (
-                        <div className="screening-tab-content">
+                        <div
+                          className="screening-tab-content screening-setup-content"
+                          ref={setupPanelRef}
+                          tabIndex={-1}
+                        >
+                          {!loading && (
+                            <ScreeningSummary
+                              resumeCount={resumes.length}
+                              hasJobDescription={Boolean(jobFile || jobText.trim())}
+                            />
+                          )}
+
                           {!screeningId && (
                             <div className="screening-name-control">
-                              <Text strong>
-                                Screening name <Text type="danger">*</Text>
-                              </Text>
+                              <label htmlFor="screening-name">
+                                Screening name{' '}
+                                <Text type="danger" aria-hidden="true">
+                                  *
+                                </Text>
+                              </label>
                               <Input
-                                aria-label="Screening name"
-                                placeholder="e.g. Senior backend engineer · September hiring"
+                                id="screening-name"
+                                aria-required="true"
+                                placeholder="e.g. Senior backend engineer"
                                 maxLength={160}
                                 value={screeningName}
                                 onChange={(event) => setScreeningName(event.target.value)}
@@ -698,24 +715,22 @@ export default function WorkspaceLayout({
                             }}
                           />
 
-                          <ScreeningSummary
-                            resumeCount={resumes.length}
-                            hasJobDescription={Boolean(jobFile || jobText.trim())}
-                            isSaved={Boolean(screeningId)}
-                            isLoading={loading}
-                          />
-
                           <Row gutter={[16, 16]} className="intake-row">
-                            <Col xs={24} lg={14}>
+                            <Col xs={24} lg={12}>
                               <ResumeUploader
                                 disabled={
                                   !activeCompany.permissions.edit || loading || Boolean(screeningId)
                                 }
                                 onBeforeUpload={addResume}
                                 resumes={resumes}
+                                onRemove={
+                                  activeCompany.permissions.edit && !saving && !loading && !deleting
+                                    ? (key) => void removeResumes([key])
+                                    : undefined
+                                }
                               />
                             </Col>
-                            <Col xs={24} lg={10}>
+                            <Col xs={24} lg={12}>
                               <JobDescriptionInput
                                 disabled={
                                   !activeCompany.permissions.edit || loading || Boolean(screeningId)
@@ -753,7 +768,6 @@ export default function WorkspaceLayout({
                     {
                       key: 'candidates',
                       label: SCREENING_TAB_LABELS.candidates,
-                      forceRender: true,
                       children: (
                         <div className="screening-tab-content">
                           <CandidateResults
@@ -788,6 +802,10 @@ export default function WorkspaceLayout({
                             canSave={!saveDisabled}
                             isSaving={saving}
                             isSaved={Boolean(screeningId)}
+                            onGoToSetup={() => {
+                              setScreeningTab({ path: location.pathname, key: 'setup' });
+                              requestAnimationFrame(() => setupPanelRef.current?.focus());
+                            }}
                             retryingMode={retryingMode}
                             stopping={stopping}
                             onRetry={retryScreening}

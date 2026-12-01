@@ -2,6 +2,7 @@ export const routes = {
   home: '/',
   publicHome: '/welcome',
   privacy: '/privacy',
+  terms: '/terms',
   signIn: '/signin',
   register: '/register',
   forgotPassword: '/forgot-password',
@@ -17,6 +18,7 @@ export const routes = {
 export const publicPaths: string[] = [
   routes.publicHome,
   routes.privacy,
+  routes.terms,
   routes.signIn,
   routes.register,
   routes.forgotPassword,

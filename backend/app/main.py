@@ -25,7 +25,7 @@ from docx import Document
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, StrictBool, ValidationError
 from starlette.concurrency import run_in_threadpool
 from sqlalchemy import case, delete, func, select, text, update
 from sqlalchemy.orm import Session, selectinload
@@ -59,6 +59,7 @@ from .database import (
 from .evaluation import EvaluationCriterion, extract_pdf_text, suggest_criteria
 from .matching import JobRequirement, MatchingWeights, default_matching_weights
 from .models import (
+    AccountPolicyAcceptance,
     CandidateAssignment,
     CandidateReview,
     Company,
@@ -106,6 +107,7 @@ class AcceptCompanyInvitationRequest(BaseModel):
     token: str = Field(min_length=20, max_length=256)
     full_name: str | None = Field(default=None, min_length=2, max_length=120)
     password: str | None = Field(default=None, min_length=12, max_length=256)
+    accepted_terms: StrictBool = False
 
 
 class LoginRequest(BaseModel):
@@ -117,6 +119,7 @@ class RegisterRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=120)
     email: str = Field(min_length=3, max_length=320)
     password: str = Field(min_length=12, max_length=256)
+    accepted_terms: StrictBool = False
 
 
 class EmailActionRequest(BaseModel):
@@ -133,6 +136,7 @@ class ResetPasswordRequest(TokenActionRequest):
 
 class GoogleSignInRequest(BaseModel):
     credential: str = Field(min_length=1, max_length=8192)
+    accepted_terms: StrictBool = False
 
 
 class UpdateScreeningRequest(BaseModel):
@@ -405,8 +409,25 @@ def deliver_auth_action(
         ) from error
 
 
+ACCOUNT_POLICY_VERSION = "2026-11-30"
+
+
+def require_account_terms(accepted: bool) -> None:
+    if not accepted:
+        raise HTTPException(
+            status_code=422,
+            detail="To create an account, accept the Terms of Use and acknowledge the Privacy Notice.",
+        )
+
+
+def record_account_terms(db: Session, user: User) -> None:
+    if db.get(AccountPolicyAcceptance, user.id) is None:
+        db.add(AccountPolicyAcceptance(user_id=user.id, policy_version=ACCOUNT_POLICY_VERSION))
+
+
 @app.post("/api/auth/register", status_code=status.HTTP_201_CREATED, tags=["authentication"])
 def register_account(payload: RegisterRequest, db: Session = Depends(get_db)) -> dict[str, str | None]:
+    require_account_terms(payload.accepted_terms)
     email = normalize_email(payload.email)
     existing_user = db.scalar(select(User).where(User.email == email))
     if existing_user is not None:
@@ -423,7 +444,8 @@ def register_account(payload: RegisterRequest, db: Session = Depends(get_db)) ->
         )
         db.add(user)
         create_default_tenant(db, user)
-        db.commit()
+    record_account_terms(db, user)
+    db.commit()
     action_url = auth_action_url(
         "/verify-email", create_action_token(user, "email_verification")
     )
@@ -824,6 +846,7 @@ def google_login(
     email = normalize_email(email)
     user = db.scalar(select(User).where(User.email == email))
     if user is None:
+        require_account_terms(payload.accepted_terms)
         full_name = claims.get("name")
         user = User(
             id=str(uuid4()),
@@ -833,6 +856,7 @@ def google_login(
         )
         db.add(user)
         create_default_tenant(db, user)
+        record_account_terms(db, user)
         db.commit()
     elif not user.is_active:
         raise HTTPException(status_code=403, detail="This account is disabled.")
@@ -930,6 +954,7 @@ def accept_company_invitation(
     if user is None:
         if not payload.full_name or not payload.password:
             raise HTTPException(status_code=422, detail="Enter your full name to accept this invitation.")
+        require_account_terms(payload.accepted_terms)
         user = User(
             id=str(uuid4()),
             email=invitation.email,
@@ -939,6 +964,7 @@ def accept_company_invitation(
         )
         db.add(user)
         db.flush()
+        record_account_terms(db, user)
     else:
         authenticated = authenticated_user if (
             authenticated_user is not None and authenticated_user.email == invitation.email

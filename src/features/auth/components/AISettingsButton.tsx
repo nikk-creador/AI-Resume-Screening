@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Button, Form, Input, Modal, Select, Space, Spin, Typography } from 'antd';
+import { Alert, Button, Form, Input, Modal, Select, Spin, Typography } from 'antd';
 
 import { SettingOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,6 +7,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '../../../services/api/client';
 import { API_TIMEOUT_MS } from '../../../services/api/config';
 import { getErrorMessage } from '../../../utils/errors';
+
+import './aiSettings.css';
 
 const endpoint = '/api/auth/ai-settings';
 const settingsKey = (userId: string) => ['ai-settings', userId] as const;
@@ -42,6 +44,10 @@ function SettingsForm({
   const defaultProvider = settings.providers.find(
     ({ value }) => value === settings.default_provider,
   );
+  const activeProvider = settings.has_key
+    ? settings.providers.find(({ value }) => value === settings.provider)
+    : defaultProvider;
+  const activeModel = settings.has_key ? settings.model : settings.default_model;
   const defaultFields = {
     provider: settings.default_provider ?? undefined,
     model: defaultProvider ? settings.default_model : '',
@@ -118,17 +124,25 @@ function SettingsForm({
   return (
     <>
       {modalHolder}
-      <Typography.Paragraph>
-        Your selected provider receives the job description when you request suggested
-        qualifications. Résumé matching continues to run on the RecruitAI backend.
+      <Typography.Paragraph className="ai-settings-description">
+        The active provider receives the job description when you request suggested qualifications.
+        Résumé matching runs on the RecruitAI backend.
       </Typography.Paragraph>
-      {!settings.has_key && (
-        <Typography.Paragraph type="secondary">
-          RecruitAI default · {defaultProvider ? `${defaultProvider.label} · ` : ''}
-          <Typography.Text code>{settings.default_model}</Typography.Text>
-        </Typography.Paragraph>
+      <dl className="ai-settings-active">
+        <dt>{settings.has_key ? 'Active provider' : 'RecruitAI default'}</dt>
+        <dd>
+          {activeProvider && <span>{activeProvider.label}</span>}
+          <code>{activeModel}</code>
+        </dd>
+      </dl>
+      {feedback && (
+        <Alert
+          className="ai-settings-feedback"
+          showIcon
+          type={feedback.type}
+          title={feedback.text}
+        />
       )}
-      {feedback && <Alert showIcon type={feedback.type} title={feedback.text} />}
       <Form
         form={form}
         layout="vertical"
@@ -138,21 +152,23 @@ function SettingsForm({
           settings.has_key ? { provider: settings.provider, model: settings.model } : defaultFields
         }
       >
-        <Form.Item name="provider" label="Provider" rules={[{ required: true }]}>
-          <Select
-            options={settings.providers}
-            placeholder="Choose a provider"
-            onChange={changeProvider}
-          />
-        </Form.Item>
-        <Form.Item
-          name="model"
-          label="Model ID"
-          extra="Use a model from your provider that supports structured output."
-          rules={[{ required: true, whitespace: true }, { max: 160 }]}
-        >
-          <Input autoComplete="off" placeholder="Enter model ID" />
-        </Form.Item>
+        <div className="ai-settings-fields">
+          <Form.Item name="provider" label="Provider" rules={[{ required: true }]}>
+            <Select
+              options={settings.providers}
+              placeholder="Choose a provider"
+              onChange={changeProvider}
+            />
+          </Form.Item>
+          <Form.Item
+            name="model"
+            label="Model ID"
+            extra="Use a model that supports structured output."
+            rules={[{ required: true, whitespace: true }, { max: 160 }]}
+          >
+            <Input autoComplete="off" placeholder="Enter model ID" />
+          </Form.Item>
+        </div>
         <Form.Item
           name="api_key"
           label="API key"
@@ -171,7 +187,7 @@ function SettingsForm({
             placeholder={keyRequired ? 'Enter API key' : 'Enter a replacement key'}
           />
         </Form.Item>
-        <Space wrap>
+        <div className="ai-settings-actions">
           <Button type="primary" htmlType="submit" loading={pending === 'save'}>
             Save AI settings
           </Button>
@@ -180,7 +196,7 @@ function SettingsForm({
               Remove saved key
             </Button>
           )}
-        </Space>
+        </div>
       </Form>
     </>
   );
@@ -202,13 +218,16 @@ export default function AISettingsButton({ userId }: { userId: string }) {
         type="text"
         className="ai-settings-button"
         aria-label="AI settings"
+        title="AI settings"
         icon={<SettingOutlined />}
         onClick={() => setOpen(true)}
       >
         <span className="ai-settings-label">AI settings</span>
       </Button>
       <Modal
+        className="ai-settings-modal"
         title="AI settings"
+        centered
         open={open}
         onCancel={() => setOpen(false)}
         footer={null}
@@ -224,7 +243,10 @@ export default function AISettingsButton({ userId }: { userId: string }) {
             action={<Button onClick={() => void settings.refetch()}>Retry</Button>}
           />
         ) : (
-          <Spin aria-label="Loading AI settings" />
+          <div className="ai-settings-loading" role="status">
+            <Spin />
+            Loading AI settings…
+          </div>
         )}
       </Modal>
     </>

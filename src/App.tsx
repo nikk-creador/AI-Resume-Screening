@@ -77,9 +77,9 @@ export default function App() {
           'Could not sign in. Check your details and try again.',
         ).then(() => undefined)
       }
-      onGoogleSignIn={(credential) =>
+      onGoogleSignIn={(credential, acceptedTerms) =>
         runAuthAction(
-          () => googleSignInMutation.mutateAsync(credential),
+          () => googleSignInMutation.mutateAsync({ credential, acceptedTerms }),
           'Could not sign in with Google. Try again.',
         ).then(() => undefined)
       }
@@ -96,9 +96,9 @@ export default function App() {
           },
         });
       }}
-      onRegister={(fullName, email, password): Promise<AuthActionResponse> =>
+      onRegister={(fullName, email, password, acceptedTerms): Promise<AuthActionResponse> =>
         runAuthAction(
-          () => registerMutation.mutateAsync({ fullName, email, password }),
+          () => registerMutation.mutateAsync({ fullName, email, password, acceptedTerms }),
           'Could not create your account. Try again.',
         )
       }

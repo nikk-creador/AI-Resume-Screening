@@ -1,13 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Card, Form, Input, message, Typography } from 'antd';
+import { Alert, Button, Card, Form, Input, Typography } from 'antd';
 import { Link, useSearchParams } from 'react-router-dom';
 
-import { CheckCircleFilled, LockOutlined, MailOutlined, TeamOutlined } from '@ant-design/icons';
+import {
+  ArrowRightOutlined,
+  CheckCircleFilled,
+  FileTextOutlined,
+  GoogleOutlined,
+  LockOutlined,
+  MailOutlined,
+  ProfileOutlined,
+  TeamOutlined,
+} from '@ant-design/icons';
 import { GoogleLogin, GoogleOAuthProvider } from '@react-oauth/google';
 
+import AccountTermsField from './AccountTermsField';
 import Brand from '../../../components/layout/Brand';
 import { routes } from '../../../routes/paths';
 import type { AuthActionResponse } from '../../../services/authApi';
+
+import './auth.css';
 
 const { Paragraph, Title } = Typography;
 
@@ -17,8 +29,8 @@ interface SignInProps {
   loading: boolean;
   onClearError: () => void;
   onSubmit: (email: string, password: string) => Promise<void>;
-  onGoogleSignIn: (credential: string) => Promise<void>;
-  onRegister: (fullName: string, email: string, password: string) => Promise<AuthActionResponse>;
+  onGoogleSignIn: (credential: string, acceptedTerms: boolean) => Promise<void>;
+  onRegister: (fullName: string, email: string, password: string, acceptedTerms: boolean) => Promise<AuthActionResponse>;
   onVerifyEmail: (token: string) => Promise<AuthActionResponse>;
   onRequestPasswordReset: (email: string) => Promise<AuthActionResponse>;
   onResetPassword: (token: string, password: string) => Promise<AuthActionResponse>;
@@ -39,6 +51,7 @@ interface RegistrationFormValues extends EmailFormValues {
   fullName: string;
   password: string;
   confirmPassword: string;
+  acceptedTerms: boolean;
 }
 
 interface ResetFormValues {
@@ -59,14 +72,15 @@ export default function SignIn({
   onResetPassword,
 }: SignInProps) {
   const [form] = Form.useForm<SignInFormValues>();
+  const [registrationForm] = Form.useForm<RegistrationFormValues>();
   const [searchParams] = useSearchParams();
   const [submitError, setSubmitError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [actionUrl, setActionUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [showGoogle, setShowGoogle] = useState(false);
-  const [googleButtonWidth, setGoogleButtonWidth] = useState(320);
-  const [messageApi, contextHolder] = message.useMessage();
+  const [googleReady, setGoogleReady] = useState(false);
+  const [googleButtonWidth, setGoogleButtonWidth] = useState(240);
   const googleButtonRef = useRef<HTMLDivElement>(null);
   const visibleError = submitError || error;
   const token = searchParams.get('token') ?? '';
@@ -74,16 +88,12 @@ export default function SignIn({
   const demoLogin = mode === 'signin' ? __DEMO_LOGIN__ : null;
 
   useEffect(() => {
-    if (visibleError) messageApi.error(visibleError);
-  }, [messageApi, visibleError]);
-
-  useEffect(() => {
     const container = googleButtonRef.current;
     if (!container) return;
 
     const observer = new ResizeObserver(([entry]) => {
       if (entry) {
-        setGoogleButtonWidth(Math.min(400, Math.max(200, Math.floor(entry.contentRect.width))));
+        setGoogleButtonWidth(Math.min(400, Math.max(1, Math.floor(entry.contentRect.width))));
       }
     });
     observer.observe(container);
@@ -127,7 +137,7 @@ export default function SignIn({
 
   const handleRegister = (values: RegistrationFormValues) =>
     runAction(() =>
-      onRegister(values.fullName.trim(), values.email.trim().toLowerCase(), values.password),
+      onRegister(values.fullName.trim(), values.email.trim().toLowerCase(), values.password, values.acceptedTerms),
     );
 
   const handleEmailRequest = (values: EmailFormValues) => {
@@ -155,7 +165,9 @@ export default function SignIn({
     setSubmitError('');
     onClearError();
     try {
-      await onGoogleSignIn(credential);
+      const acceptedTerms = mode === 'register' && registrationForm.getFieldValue('acceptedTerms') === true;
+      if (mode === 'register' && !acceptedTerms) return;
+      await onGoogleSignIn(credential, acceptedTerms);
     } catch (signInError: unknown) {
       setSubmitError(
         signInError instanceof Error
@@ -165,18 +177,55 @@ export default function SignIn({
     }
   };
 
+  const startGoogleSignIn = async () => {
+    if (mode === 'register') {
+      try {
+        await registrationForm.validateFields(['acceptedTerms']);
+      } catch {
+        registrationForm.scrollToField('acceptedTerms', { focus: true, block: 'nearest' });
+        return;
+      }
+    }
+    clearSignInError();
+    setGoogleReady(false);
+    setShowGoogle(true);
+  };
+
   return (
-    <main className={mode === 'signin' ? 'account-page account-page-signin' : 'account-page'}>
-      <header className="site-header site-width">
+    <main className={`account-page account-page-${mode}`}>
+      <header className="site-header site-width account-header">
         <Brand />
         <Link to={mode === 'signin' ? routes.register : routes.signIn}>
           {mode === 'signin' ? 'Create an account' : 'Sign in'}
         </Link>
       </header>
       <div className="account-content">
+        {mode === 'register' && (
+          <aside className="register-intro">
+            <span className="register-intro-icon"><ProfileOutlined aria-hidden="true" /></span>
+            <p className="register-intro-title">Give every role a clear starting point.</p>
+            <p>Build a screening around the skills and evidence that matter to your hiring team.</p>
+            <p className="register-intro-next">
+              <MailOutlined aria-hidden="true" /> Email signup includes a verification step.
+            </p>
+          </aside>
+        )}
+        {mode === 'signin' && (
+          <div className="account-intro">
+            <p className="account-intro-title">Review candidates with the evidence in view.</p>
+            <div className="account-intro-flow">
+              <span>
+                <FileTextOutlined aria-hidden="true" /> Role requirements
+              </span>
+              <ArrowRightOutlined aria-hidden="true" />
+              <span>
+                <ProfileOutlined aria-hidden="true" /> Résumé evidence
+              </span>
+            </div>
+          </div>
+        )}
         <section className="auth-card-wrap" aria-labelledby="signin-heading">
           <Card className="auth-card" variant="borderless">
-            {contextHolder}
             <Title id="signin-heading" level={1}>
               {mode === 'signin' && 'Sign in'}
               {mode === 'register' && 'Create your account'}
@@ -186,12 +235,14 @@ export default function SignIn({
             </Title>
             <Paragraph className="auth-description">
               {mode === 'signin' && 'Sign in to continue to your hiring workspace.'}
-              {mode === 'register' &&
-                'Set up your RecruitAI account to start reviewing candidates.'}
+              {mode === 'register' && 'Use your work email or continue with Google.'}
               {mode === 'forgot' && 'Enter your work email and we will send a reset link.'}
               {mode === 'verify' && 'Verify your email address to activate password sign-in.'}
               {mode === 'reset' && 'Choose a new password for your RecruitAI account.'}
             </Paragraph>
+            {visibleError && (
+              <Alert className="auth-feedback" type="error" showIcon title={visibleError} />
+            )}
             {successMessage && (
               <Alert
                 className="auth-success"
@@ -208,6 +259,7 @@ export default function SignIn({
                 form={form}
                 layout="vertical"
                 requiredMark={false}
+                noValidate
                 scrollToFirstError
                 onFinish={handleSubmit}
                 onValuesChange={clearSignInError}
@@ -221,6 +273,7 @@ export default function SignIn({
                   ]}
                 >
                   <Input
+                    type="email"
                     autoComplete="username"
                     size="large"
                     prefix={<MailOutlined />}
@@ -252,18 +305,24 @@ export default function SignIn({
                   block
                   loading={busy}
                 >
-                  Sign in to your workspace
+                  Sign in
                 </Button>
               </Form>
             )}
             {mode === 'register' && (
               <Form<RegistrationFormValues>
+                form={registrationForm}
                 layout="vertical"
                 requiredMark={false}
-                scrollToFirstError
+                noValidate
+                scrollToFirstError={{ focus: true, block: 'nearest' }}
                 onFinish={handleRegister}
-                onValuesChange={clearSignInError}
+                onValuesChange={(changed) => {
+                  clearSignInError();
+                  if (changed.acceptedTerms === false) setShowGoogle(false);
+                }}
               >
+                <div className="register-fields">
                 <Form.Item
                   label="Full name"
                   name="fullName"
@@ -289,6 +348,7 @@ export default function SignIn({
                   ]}
                 >
                   <Input
+                    type="email"
                     autoComplete="email"
                     size="large"
                     prefix={<MailOutlined />}
@@ -335,6 +395,8 @@ export default function SignIn({
                     disabled={busy}
                   />
                 </Form.Item>
+                </div>
+                <AccountTermsField disabled={busy} />
                 <Button
                   className="auth-submit"
                   type="primary"
@@ -351,6 +413,7 @@ export default function SignIn({
               <Form<EmailFormValues>
                 layout="vertical"
                 requiredMark={false}
+                noValidate
                 onFinish={handleEmailRequest}
                 onValuesChange={clearSignInError}
               >
@@ -363,6 +426,7 @@ export default function SignIn({
                   ]}
                 >
                   <Input
+                    type="email"
                     autoComplete="email"
                     size="large"
                     prefix={<MailOutlined />}
@@ -378,7 +442,7 @@ export default function SignIn({
                   block
                   loading={busy}
                 >
-                  {mode === 'forgot' ? 'Send reset link' : 'Send verification link'}
+                  Send reset link
                 </Button>
               </Form>
             )}
@@ -469,11 +533,6 @@ export default function SignIn({
                 )}
               </div>
             )}
-            {mode === 'register' && (
-              <div className="auth-links">
-                <Link to={routes.signIn}>Already have an account? Sign in</Link>
-              </div>
-            )}
             {(mode === 'forgot' || mode === 'verify' || mode === 'reset') && (
               <div className="auth-links">
                 <Link to={routes.signIn}>Back to sign in</Link>
@@ -482,7 +541,7 @@ export default function SignIn({
             {(mode === 'signin' || mode === 'register') && (
               <div className="auth-google-section">
                 <div className="auth-divider">
-                  <span>OR</span>
+                  <span>or</span>
                 </div>
                 <div
                   ref={googleButtonRef}
@@ -494,13 +553,24 @@ export default function SignIn({
                         import.meta.env.VITE_GOOGLE_CLIENT_ID ||
                         '443288765564-ileiomf2qvgvl8t0renuqbtnsjuhnvdf.apps.googleusercontent.com'
                       }
+                      onScriptLoadSuccess={() => setGoogleReady(true)}
+                      onScriptLoadError={() => {
+                        setShowGoogle(false);
+                        setSubmitError('Google sign-in is unavailable. Try again.');
+                      }}
                     >
+                      {!googleReady && (
+                        <Button loading block aria-live="polite">
+                          Loading Google sign-in…
+                        </Button>
+                      )}
                       <GoogleLogin
                         theme="outline"
                         size="large"
                         shape="rectangular"
                         text="continue_with"
                         width={googleButtonWidth}
+                        containerProps={{ hidden: !googleReady }}
                         onSuccess={(credentialResponse) =>
                           void handleGoogleSuccess(credentialResponse.credential)
                         }
@@ -508,16 +578,23 @@ export default function SignIn({
                       />
                     </GoogleOAuthProvider>
                   ) : (
-                    <Button block disabled={busy} onClick={() => setShowGoogle(true)}>
+                    <Button
+                      block
+                      disabled={busy}
+                      icon={<GoogleOutlined />}
+                      onClick={() => void startGoogleSignIn()}
+                    >
                       Continue with Google
                     </Button>
                   )}
                 </div>
               </div>
             )}
-            <div className="auth-security-note">
-              <Link to={routes.privacy}>Privacy notice</Link>
-            </div>
+            {mode !== 'register' && (
+              <div className="auth-security-note">
+                <Link to={routes.privacy}>Privacy notice</Link>
+              </div>
+            )}
           </Card>
         </section>
       </div>

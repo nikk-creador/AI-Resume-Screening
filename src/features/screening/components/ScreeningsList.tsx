@@ -3,6 +3,7 @@ import {
   Alert,
   Button,
   Empty,
+  Grid,
   Input,
   message,
   Modal,
@@ -42,6 +43,7 @@ export default function ScreeningsList({
   canEdit,
 }: ScreeningsListProps) {
   const [page, setPage] = useState(1);
+  const { md } = Grid.useBreakpoint();
   const [search, setSearch] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [editingScreening, setEditingScreening] = useState<ScreeningApiRecord | null>(null);
@@ -132,40 +134,68 @@ export default function ScreeningsList({
 
   const columns: ColumnsType<ScreeningListItem> = [
     {
-      title: 'SCREENING',
+      title: 'Screening',
       key: 'job',
       render: (_, screening) => (
         <div className="screening-list-job">
-          <Text strong>{screening.name}</Text>
-          {screening.archived_at && (
-            <Tag className="screening-archive-tag" color={COLORS.primary}>
-              Archived
-            </Tag>
-          )}
+          <div className="screening-list-title">
+            <button
+              type="button"
+              className="screening-name-button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpen(screening.id);
+              }}
+            >
+              {screening.name}
+            </button>
+            {screening.archived_at && (
+              <Tag className="screening-archive-tag" color={COLORS.primary}>
+                Archived
+              </Tag>
+            )}
+          </div>
+          <div className="screening-list-compact-meta">
+            <span>
+              {screening.resume_count
+                ? `${screening.completed_count} of ${screening.resume_count} ranked`
+                : 'No candidates'}
+              {screening.average_score !== null && ` · Avg. ${screening.average_score}`}
+            </span>
+            <span>{formatLocalDateTime(screening.created_at)}</span>
+          </div>
         </div>
       ),
     },
     {
-      title: 'CREATED',
+      title: 'Created',
       dataIndex: 'created_at',
       key: 'created_at',
       width: 180,
+      responsive: ['md'],
       render: (value: string) => formatLocalDateTime(value),
     },
     {
-      title: 'CANDIDATES',
+      title: 'Candidates',
       dataIndex: 'resume_count',
       key: 'resume_count',
       width: 110,
+      responsive: ['md'],
       render: (count: number) => <Tag className="screening-count-tag">{count}</Tag>,
     },
     {
-      title: 'PROGRESS',
+      title: 'Progress',
       key: 'progress',
       width: 160,
+      responsive: ['md'],
       render: (_, screening) => {
-        const total = Math.max(screening.resume_count, 1);
-        const percent = Math.round((screening.completed_count / total) * 100);
+        if (!screening.resume_count) return <Text type="secondary">No candidates</Text>;
+        const percent = Math.round((screening.completed_count / screening.resume_count) * 100);
+        const statusCounts = [
+          screening.active_count > 0 && `${screening.active_count} active`,
+          screening.failed_count > 0 && `${screening.failed_count} failed`,
+          screening.stopped_count > 0 && `${screening.stopped_count} stopped`,
+        ].filter(Boolean);
         return (
           <div className="screening-list-progress">
             <div className="screening-progress-label">
@@ -180,33 +210,35 @@ export default function ScreeningsList({
               size="small"
               status={screening.failed_count ? 'exception' : undefined}
             />
-            <Text className="screening-progress-meta" type="secondary">
-              {screening.active_count} active · {screening.failed_count} failed ·{' '}
-              {screening.stopped_count} stopped
-            </Text>
+            {statusCounts.length > 0 && (
+              <Text className="screening-progress-meta" type="secondary">
+                {statusCounts.join(' · ')}
+              </Text>
+            )}
           </div>
         );
       },
     },
     {
-      title: 'AVG. SCORE',
+      title: 'Avg. score',
       dataIndex: 'average_score',
       key: 'average_score',
-      width: 130,
+      width: 105,
+      responsive: ['md'],
       render: (score: number | null) =>
         score === null ? (
           <Text type="secondary">—</Text>
         ) : (
           <div className="screening-average-score">
             <Progress type="circle" percent={score} size={34} format={() => String(score)} />
-            <Text type="secondary">avg.</Text>
           </div>
         ),
     },
     {
-      title: 'ACTIONS',
+      title: 'Actions',
       key: 'action',
-      width: 144,
+      width: 136,
+      hidden: !canEdit,
       align: 'right',
       render: (_, screening) =>
         canEdit ? (
@@ -241,6 +273,7 @@ export default function ScreeningsList({
               okText="Delete screening"
               cancelText="Cancel"
               okButtonProps={{ danger: true, loading: deletingId === screening.id }}
+              onPopupClick={(event) => event.stopPropagation()}
               onConfirm={() => removeScreening(screening.id)}
             >
               <Button
@@ -267,7 +300,7 @@ export default function ScreeningsList({
   return (
     <section className="screenings-list">
       {contextHolder}
-      <div className="screenings-list-heading">
+      <header className="screenings-list-heading">
         <div>
           <Title level={1}>Screenings</Title>
           <Text type="secondary">
@@ -279,7 +312,7 @@ export default function ScreeningsList({
             New screening
           </Button>
         )}
-      </div>
+      </header>
 
       <div className="screenings-list-content">
         {listError && (
@@ -333,23 +366,14 @@ export default function ScreeningsList({
           loading={loading}
           onRow={(screening) => ({
             className: `screening-row-clickable${screening.archived_at ? ' screening-row-archived' : ''}`,
-            tabIndex: 0,
             onClick: () => onOpen(screening.id),
-            onKeyDown: (event) => {
-              if (
-                event.target === event.currentTarget &&
-                (event.key === 'Enter' || event.key === ' ')
-              ) {
-                event.preventDefault();
-                onOpen(screening.id);
-              }
-            },
           })}
           pagination={{
             current: page,
             pageSize: PAGE_SIZE,
             total,
             showSizeChanger: false,
+            responsive: true,
             onChange: (nextPage) => {
               setPage(nextPage);
             },
@@ -372,7 +396,7 @@ export default function ScreeningsList({
               </Empty>
             ),
           }}
-          scroll={{ x: 850 }}
+          scroll={md ? { x: 850 } : undefined}
         />
       </div>
       <Modal
@@ -386,13 +410,13 @@ export default function ScreeningsList({
         onCancel={() => setEditingScreening(null)}
         onOk={saveEdit}
       >
-        <Text strong>Screening name</Text>
+        <label htmlFor="edit-screening-name">Screening name</label>
         <Input
           className="screening-edit-name"
+          id="edit-screening-name"
           maxLength={160}
           value={editingName}
           onChange={(event) => setEditingName(event.target.value)}
-          aria-label="Screening name"
         />
         <Text type="secondary">
           Updating the job description clears previous scores and queues candidates for evaluation
@@ -400,6 +424,7 @@ export default function ScreeningsList({
         </Text>
         <Input.TextArea
           className="screening-edit-description"
+          aria-label="Job description"
           rows={10}
           maxLength={10_000}
           showCount

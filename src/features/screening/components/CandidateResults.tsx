@@ -19,6 +19,7 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 
 import {
+  ArrowRightOutlined,
   DeleteOutlined,
   DiffOutlined,
   DownloadOutlined,
@@ -26,6 +27,7 @@ import {
   LockOutlined,
   MessageOutlined,
   ReloadOutlined,
+  SearchOutlined,
   StopOutlined,
   TeamOutlined,
   WarningOutlined,
@@ -143,6 +145,7 @@ interface CandidateResultsProps {
   canSave: boolean;
   isSaving: boolean;
   isSaved: boolean;
+  onGoToSetup: () => void;
   retryingMode: RetryMode | null;
   stopping: boolean;
   onRetry: (mode: RetryMode) => void;
@@ -177,6 +180,7 @@ export default function CandidateResults({
   canSave,
   isSaving,
   isSaved,
+  onGoToSetup,
   retryingMode,
   stopping,
   onRetry,
@@ -428,7 +432,7 @@ export default function CandidateResults({
       },
     },
     {
-      title: 'CANDIDATE FILE',
+      title: 'Candidate file',
       dataIndex: 'candidate',
       key: 'candidate',
       width: 320,
@@ -440,7 +444,7 @@ export default function CandidateResults({
           </span>
           <span className="candidate-details">
             <Text strong>{name}</Text>
-            <Text type="secondary" className="candidate-file">
+            <Text type="secondary" className="candidate-file" title={resume.name}>
               {resume.name} · {formatFileSize(resume.size)}
               {resume.languageCode && resume.languageCode !== 'und' && (
                 <Tag
@@ -490,7 +494,7 @@ export default function CandidateResults({
       ),
     },
     {
-      title: 'MATCH SCORE',
+      title: 'Match score',
       key: 'score',
       width: 210,
       render: (_, resume) => {
@@ -644,7 +648,7 @@ export default function CandidateResults({
       },
     },
     {
-      title: 'PIPELINE STAGE',
+      title: 'Pipeline stage',
       dataIndex: 'pipelineStage',
       key: 'pipelineStage',
       width: 130,
@@ -670,7 +674,7 @@ export default function CandidateResults({
         ),
     },
     {
-      title: 'STATUS',
+      title: 'Status',
       key: 'status',
       width: 175,
       render: (_, resume) => {
@@ -707,7 +711,7 @@ export default function CandidateResults({
       },
     },
     {
-      title: 'ACTIONS',
+      title: 'Actions',
       key: 'action',
       width: 140,
       align: 'right',
@@ -780,14 +784,13 @@ export default function CandidateResults({
   return (
     <section className="section-card results-card">
       {contextHolder}
-      <div className="results-header">
+      <header className="results-header">
         <div>
-          <Text className="eyebrow">SCREENING WORKSPACE</Text>
-          <Title level={3}>{isSaved ? 'Candidate rankings' : 'Resume files'}</Title>
+          <Title level={2}>{isSaved ? 'Candidate rankings' : 'Resume files'}</Title>
           <Text type="secondary">
             {isSaved
-              ? 'Completed candidates are ordered by final score. Candidates with the same score share a rank; pending candidates are not ranked.'
-              : 'Candidates will be ranked against the job description. Optional preferred criteria add a smaller secondary score.'}
+              ? 'Candidates with the same score share a rank. Rankings update as evaluations finish.'
+              : 'Review the files that will be ranked against the job description.'}
           </Text>
         </div>
         <div className="results-actions">
@@ -840,7 +843,7 @@ export default function CandidateResults({
               </Button>
             </Popconfirm>
           )}
-          {canEdit && (!isSaved || hasPendingFiles) && (
+          {canEdit && hasPendingFiles && (
             <Button
               type="primary"
               className="screen-button"
@@ -856,7 +859,7 @@ export default function CandidateResults({
             </Button>
           )}
         </div>
-      </div>
+      </header>
 
       {isSaved && duplicateCount > 0 && (
         <Alert
@@ -1100,75 +1103,89 @@ export default function CandidateResults({
         />
       )}
 
-      <div className="table-toolbar">
-        <div className="table-selection-summary">
-          <Text strong>
-            {resumes.length} {resumes.length === 1 ? 'resume' : 'resumes'}
-          </Text>
-          {selectedKeys.length > 0 && <Text type="secondary">{selectedKeys.length} selected</Text>}
+      {resumes.length > 0 && (
+        <div className="table-toolbar">
+          <div className="table-selection-summary">
+            <Text strong>
+              {resumes.length} {resumes.length === 1 ? 'resume' : 'resumes'}
+            </Text>
+            {selectedKeys.length > 0 && (
+              <Text type="secondary">{selectedKeys.length} selected</Text>
+            )}
+          </div>
+          <div className="table-tools">
+            <Input
+              prefix={<SearchOutlined aria-hidden="true" />}
+              className="candidate-search"
+              placeholder="Search resume files"
+              allowClear
+              value={query}
+              onChange={(event) => {
+                onQueryChange(event.target.value);
+              }}
+              aria-label="Search resumes"
+            />
+            {canEdit && (
+              <Button
+                danger
+                disabled={!selectedKeys.length || deleting}
+                loading={deleting}
+                onClick={onDeleteSelected}
+              >
+                Delete selected
+              </Button>
+            )}
+          </div>
         </div>
-        <div className="table-tools">
-          <Input.Search
-            className="candidate-search"
-            placeholder="Search resume files"
-            allowClear
-            value={query}
-            onChange={(event) => {
-              onQueryChange(event.target.value);
-            }}
-            aria-label="Search resumes"
-          />
-          {canEdit && (
-            <Button
-              danger
-              disabled={!selectedKeys.length || deleting}
-              loading={deleting}
-              onClick={onDeleteSelected}
-            >
-              Delete selected
-            </Button>
-          )}
-        </div>
-      </div>
+      )}
 
-      <Table
-        className="candidate-table"
-        rowKey="key"
-        columns={columns}
-        dataSource={rows}
-        rowSelection={
-          canEdit
-            ? {
-                selectedRowKeys: selectedKeys,
-                preserveSelectedRowKeys: true,
-                onChange: (keys) => {
-                  onSelectionChange(keys.map(String));
-                },
-              }
-            : undefined
-        }
-        pagination={{
-          current: page,
-          pageSize,
-          total: rows.length,
-          showSizeChanger: true,
-          pageSizeOptions: [5, 10, 20, 50],
-          showTotal: (total, range) =>
-            total ? `${range[0]}–${range[1]} of ${total}` : '0 resumes',
-          onChange: onPageChange,
-        }}
-        locale={{
-          emptyText: (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description={query ? 'No files match this search.' : 'No resumes added yet'}
-            >
-              {!query && <Text type="secondary">Add resume files above to get started.</Text>}
-            </Empty>
-          ),
-        }}
-        scroll={{ x: 1100 }}
-      />
+      {rows.length > 0 ? (
+        <>
+          <p className="candidate-scroll-hint">
+            <ArrowRightOutlined aria-hidden="true" />
+            Scroll across for scores, status, and candidate actions.
+          </p>
+          <Table
+            className="candidate-table"
+            rowKey="key"
+            columns={columns}
+            dataSource={rows}
+            rowSelection={
+              canEdit
+                ? {
+                    selectedRowKeys: selectedKeys,
+                    preserveSelectedRowKeys: true,
+                    onChange: (keys) => {
+                      onSelectionChange(keys.map(String));
+                    },
+                  }
+                : undefined
+            }
+            pagination={{
+              current: page,
+              pageSize,
+              total: rows.length,
+              showSizeChanger: true,
+              responsive: true,
+              pageSizeOptions: [5, 10, 20, 50],
+              showTotal: (total, range) =>
+                total ? `${range[0]}–${range[1]} of ${total}` : '0 resumes',
+              onChange: onPageChange,
+            }}
+            scroll={{ x: 1100 }}
+          />
+        </>
+      ) : (
+        <Empty
+          className="candidate-results-empty"
+          image={Empty.PRESENTED_IMAGE_SIMPLE}
+          description={query ? 'No files match this search.' : 'No resumes added yet'}
+        >
+          {!query && !isSaved && canEdit && (
+            <Button onClick={onGoToSetup}>Add resumes in Role setup</Button>
+          )}
+        </Empty>
+      )}
       {screeningId && (
         <Text className="record-hint" type="secondary">
           Screening reference: {screeningId.slice(0, 8)}

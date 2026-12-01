@@ -1,5 +1,7 @@
 import { Button, Col, Input, Row, Select, Typography } from 'antd';
 
+import { PlusOutlined, ThunderboltOutlined } from '@ant-design/icons';
+
 import { MAX_EVALUATION_CRITERIA } from '../../../constants/screening';
 import type { EvaluationCriterion } from '../../../types/screening';
 
@@ -32,34 +34,43 @@ export default function ScreeningCriteriaEditor({
     <section className="section-card criteria-card">
       <div className="criteria-heading">
         <div>
-          <Text className="eyebrow">OPTIONAL ADD-ONS</Text>
-          <Title level={3}>Preferred to have</Title>
+          <Title level={2}>
+            Preferred qualifications <span className="criteria-optional">Optional</span>
+          </Title>
           <Text type="secondary">
-            The job description always drives the ranking. Add preferences only if you want them to
-            contribute a smaller share of the score.
+            Preferred qualifications contribute a smaller share of the score than the job
+            requirements.
           </Text>
         </div>
-        <div className="criteria-actions">
-          <Button disabled={disabled || !canSuggest} loading={isSuggesting} onClick={onSuggest}>
-            Suggest preferences
-          </Button>
-          <Button
-            disabled={disabled || criteria.length >= MAX_EVALUATION_CRITERIA}
-            onClick={() =>
-              onChange([
-                ...criteria,
-                { id: crypto.randomUUID(), name: '', required: false, weight: 3 },
-              ])
-            }
-          >
-            Add preference
-          </Button>
-        </div>
+        {!disabled && (
+          <div className="criteria-actions">
+            <Button
+              icon={<ThunderboltOutlined />}
+              disabled={!canSuggest}
+              loading={isSuggesting}
+              onClick={onSuggest}
+            >
+              Suggest preferences
+            </Button>
+            <Button
+              icon={<PlusOutlined />}
+              disabled={criteria.length >= MAX_EVALUATION_CRITERIA}
+              onClick={() =>
+                onChange([
+                  ...criteria,
+                  { id: crypto.randomUUID(), name: '', required: false, weight: 3 },
+                ])
+              }
+            >
+              Add preference
+            </Button>
+          </div>
+        )}
       </div>
 
       {criteria.length === 0 ? (
-        <Text type="secondary">
-          No extra preferences. Candidates will be ranked from the job description.
+        <Text className="criteria-empty" type="secondary">
+          No preferred qualifications added.
         </Text>
       ) : (
         <Row gutter={[12, 12]} className="criteria-list">
@@ -93,6 +104,7 @@ export default function ScreeningCriteriaEditor({
                 </Col>
                 <Col xs={8} md={4}>
                   <Button
+                    aria-label={`Remove preferred qualification ${index + 1}`}
                     danger
                     disabled={disabled}
                     onClick={() => onChange(criteria.filter((item) => item.id !== criterion.id))}

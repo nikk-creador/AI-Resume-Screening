@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import type { MouseEvent } from 'react';
+import type { CSSProperties, MouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import {
+  ArrowRightOutlined,
   DiffOutlined,
   FileSearchOutlined,
   FileTextOutlined,
   MessageOutlined,
+  PauseOutlined,
+  PlayCircleOutlined,
   PlusOutlined,
   TeamOutlined,
   UploadOutlined,
@@ -15,6 +18,14 @@ import {
 import { routes } from './paths';
 import Brand from '../components/layout/Brand';
 import { SCREENING_TAB_LABELS } from '../constants/screening';
+
+import './publicHome.css';
+
+const previewStages = [
+  { label: 'Role setup', duration: 2900 },
+  { label: 'Match score', duration: 2800 },
+  { label: 'Score explanation', duration: 4000 },
+];
 
 const workflow = [
   {
@@ -25,9 +36,9 @@ const workflow = [
   },
   {
     icon: <UploadOutlined />,
-    title: 'Add resumes',
+    title: 'Add résumés',
     description:
-      'Upload resume files and select Start screening. Follow evaluation progress in Candidates.',
+      'Upload files and select Start screening. Follow evaluation progress in Candidates.',
   },
   {
     icon: <TeamOutlined />,
@@ -53,7 +64,7 @@ const reviewTools = [
     icon: <MessageOutlined />,
     title: 'Interview questions',
     description:
-      'Draft follow-up questions grounded in the role criteria and evidence from a candidate’s resume.',
+      'Draft follow-up questions grounded in the role criteria and evidence from a candidate’s résumé.',
   },
 ];
 
@@ -61,7 +72,7 @@ const questions = [
   {
     question: 'What files can I upload?',
     answer:
-      'Upload resumes as PDF, DOCX, PNG, JPEG, or TIFF files. For batch uploads, you can group resumes in a ZIP archive. Paste a job description or upload it as a PDF, DOCX, or TXT file.',
+      'Upload résumés as PDF, DOCX, PNG, JPEG, or TIFF files. For batch uploads, group résumés in a ZIP archive. Paste a job description or upload it as a PDF, DOCX, or TXT file.',
   },
   {
     question: 'Can I reuse the same screening criteria?',
@@ -71,7 +82,7 @@ const questions = [
   {
     question: 'How should I interpret a ranking?',
     answer:
-      'Use the ranking to decide where to look first. Check the underlying resume excerpts against the job requirements and add your own review before making a hiring decision.',
+      'Use the ranking to decide where to look first. Check the underlying résumé excerpts against the job requirements and add your own review before making a hiring decision.',
   },
 ];
 
@@ -105,17 +116,26 @@ export default function PublicHomePage() {
   );
   const previewTab = previewStep === 0 ? 'setup' : 'candidates';
   const showDetails = previewStep === 2;
-  const previewStages = ['Role setup', 'Match score', 'Score explanation'];
+  const playbackLabel = previewPlaying ? 'Pause preview' : 'Play preview';
 
   useEffect(() => {
     if (!previewPlaying) return;
     const timeout = window.setTimeout(
       setPreviewStep,
-      previewStep === 2 ? 3400 : 2400,
-      previewStep === 2 ? 0 : previewStep + 1,
+      previewStages[previewStep].duration,
+      (previewStep + 1) % previewStages.length,
     );
     return () => window.clearTimeout(timeout);
   }, [previewPlaying, previewStep]);
+
+  useEffect(() => {
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const pauseForReducedMotion = (event: MediaQueryListEvent) => {
+      if (event.matches) setPreviewPlaying(false);
+    };
+    preference.addEventListener('change', pauseForReducedMotion);
+    return () => preference.removeEventListener('change', pauseForReducedMotion);
+  }, []);
 
   const selectPreviewStep = (step: number) => {
     setPreviewPlaying(false);
@@ -158,8 +178,10 @@ export default function PublicHomePage() {
           <a className="site-workflow-link" href="#questions" onClick={scrollToSection}>
             FAQ
           </a>
-          <Link to={routes.signIn}>Sign in</Link>
         </nav>
+        <Link className="site-sign-in" to={routes.signIn}>
+          Sign in <ArrowRightOutlined aria-hidden="true" />
+        </Link>
       </header>
 
       <main>
@@ -174,16 +196,37 @@ export default function PublicHomePage() {
             </p>
             <div className="site-actions">
               <Link className="site-button" to={routes.register}>
-                Create an account
+                Create an account <ArrowRightOutlined aria-hidden="true" />
               </Link>
-              {Boolean(__DEMO_LOGIN__) && (
+              {__DEMO_LOGIN__ ? (
                 <Link className="site-button site-button-secondary" to={routes.signIn}>
                   Try the demo
                 </Link>
+              ) : (
+                <a
+                  className="site-button site-button-secondary"
+                  href="#screening-film"
+                  onClick={scrollToSection}
+                >
+                  <PlayCircleOutlined aria-hidden="true" /> Watch the film
+                </a>
               )}
             </div>
           </div>
-          <div className="site-product" role="group" aria-label="Interactive screening example">
+          <div
+            className="site-product"
+            role="group"
+            aria-label="Interactive screening example"
+            data-preview-step={previewStep}
+            onFocusCapture={(event) => {
+              if (
+                event.target.matches(':focus-visible') &&
+                !event.target.closest('.site-preview-playback')
+              ) {
+                setPreviewPlaying(false);
+              }
+            }}
+          >
             <div className="site-product-glow" aria-hidden="true" />
             <div className="site-preview">
               <div className="site-preview-header" aria-hidden="true">
@@ -215,7 +258,7 @@ export default function PublicHomePage() {
                     <ul>
                       <li>
                         <UploadOutlined aria-hidden="true" />
-                        <strong>Upload resumes</strong>
+                        <strong>Upload résumés</strong>
                         <span>1 added</span>
                       </li>
                       <li>
@@ -225,7 +268,7 @@ export default function PublicHomePage() {
                       </li>
                       <li>
                         <PlusOutlined aria-hidden="true" />
-                        <strong>Preferred to have</strong>
+                        <strong>Preferred qualifications</strong>
                         <span>Design systems</span>
                       </li>
                     </ul>
@@ -246,10 +289,6 @@ export default function PublicHomePage() {
                         className="site-preview-details"
                         aria-expanded={showDetails}
                         aria-controls="welcome-score-explanation"
-                        onFocus={(event) => {
-                          if (event.currentTarget.matches(':focus-visible'))
-                            setPreviewPlaying(false);
-                        }}
                         onClick={() => selectPreviewStep(showDetails ? 1 : 2)}
                       >
                         Details
@@ -272,18 +311,32 @@ export default function PublicHomePage() {
             </div>
             <div className="site-preview-sequence">
               <div className="site-preview-sequence-steps" role="group" aria-label="Preview steps">
-                {previewStages.map((stage, step) => (
+                {previewStages.map(({ label, duration }, step) => (
                   <button
                     type="button"
-                    key={stage}
+                    key={label}
                     aria-pressed={step === previewStep}
                     data-playing={step === previewStep && previewPlaying}
+                    style={{ '--preview-step-duration': `${duration}ms` } as CSSProperties}
                     onClick={() => selectPreviewStep(step)}
                   >
-                    {stage}
+                    {label}
                   </button>
                 ))}
               </div>
+              <button
+                className="site-preview-playback"
+                type="button"
+                aria-label={playbackLabel}
+                title={playbackLabel}
+                onClick={() => setPreviewPlaying((playing) => !playing)}
+              >
+                {previewPlaying ? (
+                  <PauseOutlined aria-hidden="true" />
+                ) : (
+                  <PlayCircleOutlined aria-hidden="true" />
+                )}
+              </button>
             </div>
           </div>
         </section>
@@ -291,27 +344,37 @@ export default function PublicHomePage() {
         <section
           id="screening-film"
           tabIndex={-1}
-          className="site-demo site-width"
+          className="site-film-band"
           aria-labelledby="demo-title"
         >
-          <div className="site-demo-copy site-reveal">
-            <h2 id="demo-title">Watch the product film</h2>
-            <p>
-              A 24-second look at the path from role setup to the evidence behind a match score.
-            </p>
+          <div className="site-demo site-width">
+            <div className="site-demo-copy site-reveal">
+              <h2 id="demo-title">Watch the product film</h2>
+              <p>
+                Follow a screening from role setup to the evidence behind a match score in 24
+                seconds.
+              </p>
+            </div>
+            <div className="site-film-frame site-reveal">
+              <video
+                className="site-demo-video"
+                aria-labelledby="demo-title"
+                controls
+                playsInline
+                preload="metadata"
+                poster="/media/screening-demo-poster.jpg"
+              >
+                <source src="/media/screening-demo.mp4" type="video/mp4" />
+                <track
+                  kind="captions"
+                  src="/media/screening-demo.vtt"
+                  srcLang="en"
+                  label="English"
+                />
+                <a href="/media/screening-demo.mp4">Open the RecruitAI product film</a>
+              </video>
+            </div>
           </div>
-          <video
-            className="site-demo-video"
-            aria-labelledby="demo-title"
-            controls
-            playsInline
-            preload="metadata"
-            poster="/media/screening-demo-poster.jpg"
-          >
-            <source src="/media/screening-demo.mp4" type="video/mp4" />
-            <track kind="captions" src="/media/screening-demo.vtt" srcLang="en" label="English" />
-            <a href="/media/screening-demo.mp4">Open the RecruitAI product film</a>
-          </video>
         </section>
 
         <section
@@ -320,7 +383,9 @@ export default function PublicHomePage() {
           className="site-workflow site-width"
           aria-labelledby="workflow-title"
         >
-          <h2 id="workflow-title">From role to review</h2>
+          <h2 id="workflow-title" className="site-reveal">
+            From role to review
+          </h2>
           <div className="site-workflow-grid">
             {workflow.map(({ icon, title, description }) => (
               <article className="site-reveal" key={title}>
@@ -343,14 +408,14 @@ export default function PublicHomePage() {
             </div>
             <figure className="site-evidence-example site-reveal">
               <figcaption>
-                <FileSearchOutlined /> Example evidence
+                <FileSearchOutlined aria-hidden="true" /> Example evidence
               </figcaption>
               <p className="site-evidence-requirement">Work across design and engineering</p>
               <blockquote>
                 <mark>Partnered with engineering</mark> to design, test, and release a shared
                 onboarding flow.
               </blockquote>
-              <p className="site-evidence-source">Illustrative resume excerpt</p>
+              <p className="site-evidence-source">Illustrative résumé excerpt</p>
             </figure>
           </div>
         </section>
@@ -394,10 +459,10 @@ export default function PublicHomePage() {
           </div>
         </section>
 
-        <section className="site-final site-width" aria-labelledby="site-final-title">
+        <section className="site-final site-width site-reveal" aria-labelledby="site-final-title">
           <h2 id="site-final-title">Set up your first screening</h2>
           <Link className="site-button" to={routes.register}>
-            Create an account
+            Create an account <ArrowRightOutlined aria-hidden="true" />
           </Link>
         </section>
       </main>
