@@ -168,4 +168,33 @@ Set a persistent backend-only `AI_KEY_ENCRYPTION_SECRET` in production or in the
 ```powershell
 npm run typecheck
 npm run lint
+npm run build
+npm run test:backend
 ```
+
+Backend development test dependencies can be installed with:
+
+```sh
+python3.11 -m pip install -r backend/requirements-dev.txt
+```
+
+## Production release checklist
+
+This repository does not assume a hosting provider. Deploy the frontend as static assets behind HTTPS
+and run the FastAPI backend with a production WSGI/server process manager (for example, multiple
+Uvicorn workers behind a reverse proxy). Run migrations/schema startup and the worker according to
+the platform's process model.
+
+Before release:
+
+- Set `APP_ENV=production`, unique `AUTH_SECRET_KEY` and `AI_KEY_ENCRYPTION_SECRET` values (both at least
+  32 characters), and a production `DATABASE_URL` for PostgreSQL.
+- Set `APP_BASE_URL` to the public HTTPS frontend URL and `CORS_ORIGINS` to explicit HTTPS origins.
+  Wildcards and local origins are rejected in production.
+- Configure persistent storage for `UPLOAD_DIR`, database backups, logs, and secrets.
+- Configure SendGrid (`SENDGRID_API_KEY`, `SENDGRID_FROM_EMAIL`) and verify password/reset/invitation
+  email delivery.
+- Configure and verify health checks against `/health`; this endpoint checks database connectivity.
+- Run `npm run typecheck`, `npm run lint`, `npm run build`, and `npm run test:backend` before deployment.
+- Review privacy, retention, applicant consent, AI-provider, backup, and incident-response practices
+  described above. SQLite is intentionally rejected in `APP_ENV=production`.

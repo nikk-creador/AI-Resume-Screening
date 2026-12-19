@@ -218,15 +218,27 @@ app = FastAPI(
 
 app.include_router(ai_settings_router)
 
+cors_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "CORS_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173"
+    ).split(",")
+    if origin.strip()
+]
+if APP_ENV == "production":
+    if "*" in cors_origins:
+        raise RuntimeError("CORS_ORIGINS must not contain '*' in production.")
+    if not cors_origins or any(
+        origin.startswith(("http://localhost", "http://127.0.0.1")) for origin in cors_origins
+    ):
+        raise RuntimeError("CORS_ORIGINS must contain explicit production origins.")
+    app_base_url = os.getenv("APP_BASE_URL", "").strip()
+    if not app_base_url.startswith("https://"):
+        raise RuntimeError("APP_BASE_URL must use HTTPS in production.")
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        origin.strip()
-        for origin in os.getenv(
-            "CORS_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173"
-        ).split(",")
-        if origin.strip()
-    ],
+    allow_origins=cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

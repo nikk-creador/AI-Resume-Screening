@@ -8,6 +8,9 @@ backend/data/
 backend/storage/
 .local/
 .env.local
+.env
+.env.*
+!.env.example
 
 # Large datasets
 backend/triplets.jsonl

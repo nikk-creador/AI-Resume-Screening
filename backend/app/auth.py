@@ -33,6 +33,8 @@ _configured_auth_secret = os.getenv("AUTH_SECRET_KEY")
 if APP_ENV == "production" and not _configured_auth_secret:
     raise RuntimeError("Set AUTH_SECRET_KEY to a unique secret in production.")
 AUTH_SECRET_KEY = _configured_auth_secret or secrets.token_urlsafe(32)
+if APP_ENV == "production" and len(os.getenv("AI_KEY_ENCRYPTION_SECRET", "")) < 32:
+    raise RuntimeError("Set AI_KEY_ENCRYPTION_SECRET to at least 32 characters in production.")
 GOOGLE_CLIENT_ID = os.getenv(
     "GOOGLE_CLIENT_ID",
     os.getenv(

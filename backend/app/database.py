@@ -14,6 +14,9 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{(DATA_DIR / 'screening.db').as_posix()}")
+APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
+if APP_ENV == "production" and DATABASE_URL.startswith("sqlite"):
+    raise RuntimeError("SQLite is not supported for production; configure a PostgreSQL DATABASE_URL.")
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
 engine = create_engine(DATABASE_URL, connect_args=connect_args, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
